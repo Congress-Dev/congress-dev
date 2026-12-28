@@ -1,9 +1,10 @@
 import os
+from congress_parser.importers.bills import calculate_congress_from_year
 from congress_parser.status_parser import parse_archive
 
 url_format = "https://www.govinfo.gov/bulkdata/BILLSTATUS/{congress}/{prefix}/BILLSTATUS-{congress}-{prefix}.zip"
 
-congresses = [118]
+congresses = [calculate_congress_from_year()]
 
 def download_path(url: str):
     os.makedirs("statuses", exist_ok=True)

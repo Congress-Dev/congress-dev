@@ -64,6 +64,7 @@ from congress_db.models import (
     LegislationVersionEnum,
     LegislationChamber,
     LegislationType,
+    PromptBatch,
     USCContentDiff,
     USCContent,
     Version,
@@ -306,6 +307,7 @@ def clear_incomplete_bill(
     """
     Removes what an interrupted import left behind, so it can be imported again.
     Anything that refers to the content, such as parsed actions, goes with it.
+    So do the records of the prompts it went through, for them to run on all of it.
     """
     for model in [USCContentDiff, USCContent, USCSection]:
         session.query(model).filter(model.version_id == bill_version.version_id).delete(
@@ -313,6 +315,9 @@ def clear_incomplete_bill(
         )
     session.query(LegislationContent).filter(
         LegislationContent.legislation_version_id == bill_version.legislation_version_id
+    ).delete(synchronize_session=False)
+    session.query(PromptBatch).filter(
+        PromptBatch.legislation_version_id == bill_version.legislation_version_id
     ).delete(synchronize_session=False)
 
 
@@ -450,6 +455,11 @@ def parse_bill(
             # Fetching the sponsors can roll back, which must not undo the above
             session.commit()
             # extract_sponsors_from_form(form_element, new_bill.legislation_id, session)
+            # Versions of a bill are imported at the same time. Only one of them should
+            # add the sponsor, so the others wait here until it commits
+            session.query(Legislation.legislation_id).filter(
+                Legislation.legislation_id == new_bill.legislation_id
+            ).with_for_update().one()
             has_sponsor = (
                 session.query(LegislationSponsorship)
                 .filter(
