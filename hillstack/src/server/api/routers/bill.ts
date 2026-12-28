@@ -23,6 +23,7 @@ export const billRouter = createTRPCRouter({
 					title: true,
 					number: true,
 					chamber: true,
+					_count: { select: { legislation_amendment: true } },
 					legislation_version: {
 						select: {
 							legislation_version_id: true,
