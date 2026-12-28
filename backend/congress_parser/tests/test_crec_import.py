@@ -3,8 +3,12 @@ Congressional Record import, on a cut down copy of govinfo's package format.
 """
 
 import io
+import os
+import subprocess
+import sys
 import zipfile
 from datetime import date
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from congress_db.models import CRECGranule, CRECSection, CRECSpeech
@@ -218,3 +222,27 @@ def test_run_without_a_start_fills_the_whole_congress():
         congress_for(date.today())
     )
     assert seen[-1] == date.today()
+
+
+def test_command_line_can_start_worker_processes():
+    # Nothing listens on port 1, so each day fails, but only once it has reached
+    # a worker process
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "congress_parser.importers.congressional_record",
+            "--start=2025-01-06",
+            "--end=2025-01-07",
+            "--workers=2",
+        ],
+        cwd=Path(__file__).parents[2],
+        env={**os.environ, "db_host": "127.0.0.1:1"},
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+    assert "PicklingError" not in result.stderr
+    assert "2 days failed: 2025-01-06, 2025-01-07" in result.stderr
+    assert result.returncode == 1
