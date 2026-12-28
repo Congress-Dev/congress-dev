@@ -1,6 +1,8 @@
 version: '3'
 services:
   congress_parser_api:
+    # Passes on the stop signal, which Python ignores here. Otherwise stopping takes 10 seconds
+    init: true
     environment:
     - STAGE=prod
     - db_host=10.0.0.248:5432
