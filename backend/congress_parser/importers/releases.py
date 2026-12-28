@@ -36,18 +36,26 @@ Pipeline:
 """
 
 import argparse
-import html
+import re
 import string
 import os
 from unidecode import unidecode  # GPLV2
 import zipfile
 from datetime import datetime
 from congress_parser.importers.bills import download_path
+from congress_parser.utils.citation import resolve_citations
 from joblib import Parallel, delayed
+from lxml import etree, html
 import requests
 from sqlalchemy import func
-from congress_db.session import import_title, get_number, Session
-from congress_db.models import USCRelease, Version
+from congress_db.session import Session
+from congress_db.models import (
+    USCChapter,
+    USCContent,
+    USCRelease,
+    USCSection,
+    Version,
+)
 
 THREADS = int(os.environ.get("PARSE_THREADS", -1))
 DOWNLOAD_BASE = "https://uscode.house.gov/download/{}"
@@ -251,9 +259,8 @@ def import_title(chapter_file, chapter_number, version_string, release: USCRelea
     sections = []
     parents = {}
     # Track elements whose children should be handled by recursive_content
-    # rather than top-level iteration. None is pre-seeded so root-level
-    # elements pass through.
-    is_handled = {None: True}
+    # rather than top-level iteration.
+    is_handled = {}
     current_parent = None
     current_depth = 0
     for elem in elements:
@@ -264,7 +271,11 @@ def import_title(chapter_file, chapter_number, version_string, release: USCRelea
             # Top-level container elements — skip, we process their children
             continue
         identifier = elem.attrib.get("identifier")
-        parent_identifier = elem.getparent().attrib.get("identifier")
+        # Wrappers such as <level> don't always have an identifier, so look further up
+        parent_identifier = next(
+            (x.get("identifier") for x in elem.iterancestors() if x.get("identifier")),
+            None,
+        )
         if parent_identifier in is_handled:
             is_handled[identifier] = True
             continue
@@ -376,7 +387,13 @@ def process_all_release_points():
     Public Law number (e.g. xml_uscAll@117-328.zip).
     """
     release_points = []
-    response = requests.get(RELEASE_POINTS)
+    response = requests.get(RELEASE_POINTS, timeout=60)
+    if response.status_code != 200:
+        raise RuntimeError(
+            f"{RELEASE_POINTS} returned {response.status_code}. Look up the address of "
+            "a xml_uscAll zip on https://uscode.house.gov/download.html and pass it "
+            "with --release-point"
+        )
     tree = html.fromstring(response.content)
 
     for year in range(2022, datetime.now().year, 2):
@@ -423,13 +440,13 @@ def process_all_release_points():
         session.add(release_point)
         session.commit()
         zip_file_path = download_path(rp.get("url"))
-        with zipfile.ZipFile(f"usc/{zip_file_path}") as zip_file:
+        with zipfile.ZipFile(zip_file_path) as zip_file:
             files = zip_file.namelist()
 
             files = sorted(
                 files, key=lambda x: get_number(x.split(".")[0].replace("usc", ""))
             )
-            Parallel(n_jobs=THREADS, verbose=5, backend="multiprocessing")(
+            Parallel(n_jobs=THREADS, verbose=5, backend="loky")(
                 delayed(import_title)(
                     zip_file.open(file).read(),
                     file.split(".")[0].replace("usc", ""),
@@ -441,4 +458,7 @@ def process_all_release_points():
 
 
 if __name__ == "__main__":
-    main()
+    # Workers can only load import_title from an importable module, not from __main__
+    from congress_parser.importers import releases
+
+    releases.main()
