@@ -1,5 +1,5 @@
 import requests
-from typing import List
+from typing import List, Set
 import logging
 import zipfile
 import json
@@ -9,9 +9,29 @@ import json
 from congress_db.session import Session
 from congress_db.models import Legislator
 from congress_parser.bioguide.types import BioGuideMember
+from congress_parser.importers.bills import calculate_congress_from_year
 
 BULK_BIOGUIDE_URL = "https://bioguide.congress.gov/bioguide/data/BioguideProfiles.zip"
 SENATE_LIST_URL = "https://www.senate.gov/legislative/LIS_MEMBER/cvc_member_data.xml"
+
+
+def congresses_of_terms(terms: List[dict], current_congress: int) -> List[int]:
+    """
+    The congresses in which somebody served, from the terms in legislators-*.json.
+    A term of a senator covers three of them, but only those up to the current one count.
+    """
+    congresses = set()
+    for term in terms:
+        start_year = int(term["start"][:4])
+        end_year = int(term["end"][:4])
+        if term["end"][5:] <= "01-03":
+            # The term ended when the next congress began
+            end_year -= 1
+        first = (start_year - 1789) // 2 + 1
+        last = (end_year - 1789) // 2 + 1
+        congresses.update(range(first, min(last, current_congress) + 1))
+    return sorted(congresses)
+
 
 class BioGuideImporter:
     def __init__(
@@ -75,12 +95,71 @@ class BioGuideImporter:
 
         return member_social_lookup
 
+    def run_recent_members(self) -> List[dict]:
+        """
+        Members of the current congress from legislators-*.json, as values for Legislator.
+        These files are kept up to date, unlike the profiles, and include the delegates.
+        """
+        current_congress = calculate_congress_from_year()
+        members = []
+        for name in ['legislators-current.json', 'legislators-historical.json']:
+            with open(f'./.sources/{name}', 'r') as f:
+                members += json.load(f)
+
+        records = []
+        for member in members:
+            congress_id = congresses_of_terms(member['terms'], current_congress)
+            if current_congress not in congress_id:
+                continue
+            term = member['terms'][-1]
+            record = {
+                'bioguide_id': member['id']['bioguide'],
+                'lis_id': member['id'].get('lis'),
+                'first_name': member['name'].get('nickname') or member['name']['first'],
+                'middle_name': member['name'].get('middle'),
+                'last_name': member['name']['last'],
+                'party': term.get('party'),
+                'state': term['state'],
+                'job': 'Senator' if term['type'] == 'sen' else 'Representative',
+                'congress_id': congress_id,
+            }
+            records.append({key: value for key, value in record.items() if value})
+        return records
+
+    def add_recent_members(self, imported: Set[str], social_lookup: dict) -> None:
+        """
+        Adds or updates the current members that the profiles don't have
+        """
+        added = 0
+        for record in self.run_recent_members():
+            bioguide_id = record['bioguide_id']
+            if bioguide_id in imported:
+                continue
+            socials = social_lookup.get(bioguide_id) or {}
+            for key in ['twitter', 'facebook', 'youtube', 'instagram']:
+                if socials.get(key):
+                    record[key] = socials[key]
+            existing = (
+                self.session.query(Legislator)
+                .filter(Legislator.bioguide_id == bioguide_id)
+                .first()
+            )
+            if existing is None:
+                self.session.add(Legislator(**record))
+                added += 1
+            else:
+                for key, value in record.items():
+                    setattr(existing, key, value)
+        self.session.commit()
+        print(f"Added {added} current members that have no profile")
+
     def download_to_database(self) -> None:
         legislators = self.run_import()
         lis_lookup = self.run_metadata()
         social_lookup = self.run_socials()
 
         db_items = []
+        imported = set()
         with self.session.begin():
             for legislator in legislators:
                 try:
@@ -134,6 +213,7 @@ class BioGuideImporter:
                     youtube = None
                     instagram = None
 
+                imported.add(legislator.usCongressBioId)
                 record_data = {}
 
                 if lis_lookup.get(legislator.usCongressBioId, None):
@@ -179,4 +259,5 @@ class BioGuideImporter:
 
             self.session.add_all(db_items)
             self.session.commit()
+        self.add_recent_members(imported, social_lookup)
         logging.debug("Finished adding legislators to database")
