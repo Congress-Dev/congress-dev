@@ -82,6 +82,7 @@ cd backend && pytest congress_parser
 # Import data
 python3 -m congress_parser.importers.releases   # US Code releases
 python3 -m congress_parser.importers.bills       # Bill data
+python3 -m congress_parser.importers.amendments  # Amendments to bills
 
 # Run Alembic migrations
 cd backend && alembic upgrade head
