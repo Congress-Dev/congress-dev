@@ -31,7 +31,7 @@ congress-dev/
 - **SQLAlchemy ~1.4**: ORM with PostgreSQL (psycopg2-binary)
 - **Alembic**: Database migrations (`backend/.alembic/`)
 - **Parsing**: lxml for XML, spacy for NLP, litellm for LLM integration, chromadb for vector search
-- **Python version**: 3.13 in Docker, CI runs on 3.9
+- **Python version**: 3.13 in Docker and CI
 
 ### Frontend — Legacy (`frontend/`)
 - React 18, React Router v5, react-scripts (CRA with react-app-rewired)
@@ -150,6 +150,18 @@ bash scripts/start_prod.sh
 - **Formatter**: Prettier (tabWidth: 4, double quotes, semicolons, trailing commas)
 - Path aliases configured in `jsconfig.json` for components, context, pages, styles
 
+## Commits and Pull Requests
+
+Work is tracked in Linear (team key `LAP`). Start every commit message subject and every PR title with the ticket ID, followed by a colon and a short description:
+
+```
+LAP-5: Add design doc for MCP legislation server
+```
+
+- Use the ticket the work belongs to; if a commit spans several tickets, use the primary one and mention the others in the body.
+- If there is no ticket, ask for one or create it before committing rather than omitting the prefix.
+- The Linear branch name (e.g. `mustyoshi/lap-5-...`) can be used for the branch; the ticket ID in the commit and PR title is what matters.
+
 ## Architecture Notes
 
 ### Dual API Design
@@ -233,7 +245,7 @@ Key enums (from `congress_db/models.py`):
 
 ## CI/CD Pipeline
 
-1. **Tests** (`.github/workflows/tests.yml`): Runs on every push to any branch. Sets up Python 3.9 venv, installs from `requirements.txt`, runs `pytest congress_parser`.
+1. **Tests** (`.github/workflows/tests.yml`): Runs on every push to any branch. Sets up Python 3.13 venv, installs from `requirements.txt`, runs `pytest congress_parser`.
 2. **Deploy** (`.github/workflows/deploy.yml`): Triggers on push to `master`. Pulls latest code, builds Docker containers with production compose overlay, runs `scripts/start_prod.sh`.
 
 ## Key Files for Common Tasks

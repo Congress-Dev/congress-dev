@@ -1,12 +1,13 @@
 version: '3'
 services:
   congress_parser_api:
+    # Passes on the stop signal, which Python ignores here. Otherwise stopping takes 10 seconds
+    init: true
     environment:
     - STAGE=prod
     - db_host=10.0.0.248:5432
     - CACHE_HEADER_TIME=0
     - CACHE_TIME=0
-    - db_table=us_code_2025
     restart: unless-stopped
   congress_parser_fastapi:
     environment:
@@ -14,16 +15,16 @@ services:
     - db_host=10.0.0.248:5432
     - CACHE_HEADER_TIME=0
     - CACHE_TIME=0
-    - db_table=us_code_2025
-    - CHROMA_HOST=congress_chromadb
     restart: unless-stopped
   congress_viewer_app:
+    # Only builds static files here, so it must not claim port 3000 on the server
+    ports: !reset []
     volumes:
-    - /var/www/congress:/usr/src/app/build
+    - /var/www/congress:/usr/src/app/live
     entrypoint:
-    - "yarn"
+    - "bash"
     command:
-    - "build"
+    - "publish.sh"
   congress_hillstack:
     restart: unless-stopped
   congress_postgres:

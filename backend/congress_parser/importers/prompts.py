@@ -1,7 +1,6 @@
 from collections import defaultdict
 import logging
 from typing import Dict, List
-from congress_parser.prompt_runners.bill_tagger import bill_tagger
 from congress_parser.utils.logger import LogContext
 from sqlalchemy import select, and_, not_
 import litellm
@@ -85,6 +84,8 @@ if __name__ == "__main__":
                     logging.info(f"Running summarizer on {legis_v_id}")
                     section_summarizer(legis_v_id, prompt_id)
             elif prompt_name == "Bill Tagger":
-                for legis_v_id in results:
-                    logging.info(f"Running bill tagger on {legis_v_id}")
-                    bill_tagger(legis_v_id, prompt_id)
+                # Disabled for now (PAR-11)
+                # for legis_v_id in results:
+                #     logging.info(f"Running bill tagger on {legis_v_id}")
+                #     bill_tagger(legis_v_id, prompt_id)
+                pass
