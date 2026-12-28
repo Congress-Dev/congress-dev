@@ -1,3 +1,4 @@
+import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
 import LoginIcon from '@mui/icons-material/Login';
 import LogoutIcon from '@mui/icons-material/Logout';
 import {
@@ -12,6 +13,7 @@ import {
 	Typography,
 } from '@mui/material';
 
+import { useRouter } from 'next/navigation';
 import { signIn, signOut, useSession } from 'next-auth/react';
 import type { MouseEvent } from 'react';
 import { useState } from 'react';
@@ -19,8 +21,24 @@ import { useState } from 'react';
 export function Profile() {
 	const { data: session } = useSession();
 
+	const router = useRouter();
+
+	const adminSettings =
+		session?.user && 'role' in session.user && session.user.role === 'admin'
+			? [
+					{
+						title: 'Platform status',
+						action: () => router.push('/admin'),
+						icon: AdminPanelSettingsIcon,
+					},
+				]
+			: [];
+
 	const settings = session
-		? [{ title: 'Logout', action: signOut, icon: LogoutIcon }]
+		? [
+				...adminSettings,
+				{ title: 'Logout', action: signOut, icon: LogoutIcon },
+			]
 		: [
 				{
 					title: 'Login',

@@ -133,3 +133,14 @@ export const publicProcedure = t.procedure.use(timingMiddleware);
 export const privateProcedure = t.procedure
 	.use(timingMiddleware)
 	.use(authMiddleware);
+
+/**
+ * Admin-only procedure
+ */
+export const adminProcedure = privateProcedure.use(({ ctx, next }) => {
+	if (ctx.session.user.role !== 'admin') {
+		throw new TRPCError({ code: 'FORBIDDEN' });
+	}
+
+	return next();
+});

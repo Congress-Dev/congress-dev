@@ -1270,6 +1270,8 @@ class User(AuthenticationBase):
     email = Column(String, unique=True, nullable=False)
     email_verified = Column(DateTime, nullable=True)
     image = Column(String, nullable=True)
+    # "admin" can see the platform status pages; everyone else is a "user"
+    role = Column(String, nullable=False, server_default="user")
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())
