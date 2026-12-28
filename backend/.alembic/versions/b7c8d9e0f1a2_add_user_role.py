@@ -3,7 +3,7 @@
 Also merges the two heads, so `alembic upgrade head` has a single target again.
 
 Revision ID: b7c8d9e0f1a2
-Revises: f141b3473b1f, a1b2c3d4e5f6
+Revises: f141b3473b1f, b2c3d4e5f6a7
 Create Date: 2026-12-28 00:00:00.000000
 
 """
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 
 # revision identifiers, used by Alembic.
 revision: str = "b7c8d9e0f1a2"
-down_revision: Union[str, Sequence[str], None] = ("f141b3473b1f", "a1b2c3d4e5f6")
+down_revision: Union[str, Sequence[str], None] = ("f141b3473b1f", "b2c3d4e5f6a7")
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
