@@ -333,4 +333,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    # Run the imported copy of this module: joblib sends functions of __main__ to its
+    # workers by value, and that fails on the database session they use
+    from congress_parser.importers.congressional_record import main as run_main
+
+    run_main()
