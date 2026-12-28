@@ -28,15 +28,17 @@ from unidecode import unidecode
 # Tracks the most recently seen title for resolving "such title" references
 cite_contexts = {"last_title": None}
 
+# A section number with its optional subsections, like "101", "1396r-8" or "101(a)(1)"
+SECTION_NUMBER = r"(?P<section>\d[\w-]*(?:\([^()]*\))*)"
+
 # "Section 101(a) of title 42, United States Code" → full cite
-# Also handles "Subsection (b) of Section 101 of title 42..."
 SEC_TITLE_REGEX = re.compile(
-    r"(?:(?:Subsection|paragraph) \((?P<finalsub>.*?)\) of )?Section (?P<section>.*?) of title (?P<title>[0-9Aa]*), United States Code",
+    rf"\bSection {SECTION_NUMBER} of title (?P<title>\d+[Aa]?), United States Code",
     re.IGNORECASE,
 )
 # Alternate word order: "title 42, United States Code, section 101"
 TITLE_SEC_REGEX = re.compile(
-    r"title (?P<title>[0-9Aa]*), United States Code, .*?section (?P<section>.*?)\s",
+    rf"title (?P<title>\d+[Aa]?), United States Code, .*?\bsection {SECTION_NUMBER}",
     re.IGNORECASE,
 )
 
@@ -54,10 +56,52 @@ SUCH_TITLE_REGEX = re.compile(
 
 # Inline USC citations like "(42 U.S.C. 1395(b)(2))"
 USC_CITE_REGEX = re.compile(
-    r"\((?P<title>\d+?[aA]?) U\.S\.C\. (?P<section>.*?)\)(?:\s|,|\.)",
+    r"\((?P<title>\d+?[aA]?) U\.S\.C\. (?P<section>.*?)\)(?=[\s,.;:\-\"]|$)",
     re.IGNORECASE,
 )
 SUB_OF_REGEX = re.compile(r"sub(?:section)?\s\((.)\)", re.IGNORECASE)
+
+# "Section 101(a) of such title", or "... of such Act"
+SUCH_SECTION_REGEX = re.compile(
+    rf"\bSection {SECTION_NUMBER} of such (?P<kind>title|act)\b", re.IGNORECASE
+)
+# A section given only by its number in an Act, which is not its US Code number:
+# "in section 5(a), by striking" or "by inserting after section 5 the following"
+ACT_SECTION_REGEX = re.compile(
+    rf"(?:^\s*(?:in\s+)?(?:[\w()\s,]*?\bof\s+)?"
+    rf"|\b(?:after|before|striking|amending|redesignating|repealing)\s+)"
+    rf"section\s+{SECTION_NUMBER}",
+    re.IGNORECASE,
+)
+
+# Text the bill quotes, which can mention sections without targeting them
+QUOTED_REGEX = re.compile(r'"[^"]*(?:"|$)')
+# ", as added by subsection (a) of this section," names another amendment, not a target
+AS_AMENDED_REGEX = re.compile(
+    r",?\s*\bas\s+(?:\w+\s+){0,3}?"
+    r"(?:amended|added|inserted|redesignated|designated|transferred)\b"
+    r"(?:\s+by\s+[^,;]*?(?=,|;|\s+is\b|\s+are\b|$))?",
+    re.IGNORECASE,
+)
+
+# Levels below a section, outermost first
+REFERENCE_LEVELS = [
+    "subsection",
+    "paragraph",
+    "subparagraph",
+    "clause",
+    "subclause",
+    "item",
+    "subitem",
+]
+REFERENCE_REGEX = re.compile(
+    rf"\b(?P<level>{'|'.join(REFERENCE_LEVELS)})\s+(?P<path>(?:\(\w+\))+)",
+    re.IGNORECASE,
+)
+EDIT_VERB_REGEX = re.compile(
+    r"\b(?:striking|inserting|redesignating|adding|amending|repealing)\b",
+    re.IGNORECASE,
+)
 
 
 def find_extra_clause_references(snippet):
@@ -69,6 +113,50 @@ def find_extra_clause_references(snippet):
     pattern = r"(?:clause|subclause|paragraph|subparagraph|part|item)\s*\(([^)]+)\)"
     matches = re.findall(pattern, snippet, flags=re.IGNORECASE)
     return matches
+
+
+def find_reference(text: str) -> List[str]:
+    """
+    Path of the first subsection-level reference in the text:
+        "striking subsection (b)(2) and" -> ["b", "2"]
+    """
+    match = REFERENCE_REGEX.search(text)
+    return re.findall(r"\((\w+)\)", match["path"]) if match else []
+
+
+def find_target_path(text: str) -> List[str]:
+    """
+    Works out which part of a section a clause edits, from outermost to innermost.
+
+    References before the verb say where the edit happens, in either order ("clause
+    (i) of paragraph (2)" or "in paragraph (2), clause (i)"). The first one after the
+    verb is what gets edited ("by striking subparagraph (B)"). Expects quoted text to
+    have been removed already.
+    """
+    verb = EDIT_VERB_REGEX.search(text)
+    location = text[: verb.start()] if verb else text
+    location = re.split(r"\b(?:is|are)\s+(?:hereby\s+)?repealed", location)[0]
+
+    by_level: Dict[int, List[str]] = {}
+    for match in REFERENCE_REGEX.finditer(location):
+        level = REFERENCE_LEVELS.index(match["level"].lower())
+        by_level.setdefault(level, re.findall(r"\((\w+)\)", match["path"]))
+    path = [part for level in sorted(by_level) for part in by_level[level]]
+    if verb:
+        path += find_reference(text[verb.end() :])
+    return path
+
+
+def append_path(cite: str, path: List[str]) -> str:
+    """Adds the path to the cite, unless the cite already ends with it"""
+    suffix = "".join(f"/{x}" for x in path)
+    return cite if cite.endswith(suffix) else cite + suffix
+
+
+def section_to_path(section: str) -> str:
+    """Converts "101(a)(1)" to "/s101/a/1" """
+    number, *rest = section.split("(", 1)
+    return append_path(f"/s{number}", split_section_text(rest[0]) if rest else [])
 
 
 def split_section_text(text: str) -> List[str]:
@@ -83,17 +171,14 @@ def extract_usc_cite(text: str) -> Optional[str]:
 
     Returns None if no citation is found in the text.
     """
-    regex_match = USC_CITE_REGEX.search(text)
-    if regex_match:
+    matches = list(USC_CITE_REGEX.finditer(text))
+    if matches:
+        # "(42 U.S.C. 501 et seq.)" covers a whole Act, so prefer an exact section
+        exact = [x for x in matches if "et seq" not in x["section"]]
+        regex_match = (exact or matches)[0]
         # We found a USC cite
         #  - (22 U.S.C. 2671(b)(2)(A)(ii))
         #  - (52 U.S.C. 20504)
-        def leading_zeros(inp: str) -> str:
-            first_digit = inp[0]
-            if first_digit.isdigit() and (len(inp) == 1 or not inp[-1].isdigit()):
-                return "0" + inp
-            return inp
-
         cite = "/us/usc/t{}".format(regex_match["title"])
 
         cite += "/s{}".format(
@@ -140,6 +225,16 @@ class CiteObject(TypedDict):
     complete: bool
 
 
+class SectionCiteObject(CiteObject):
+    """
+    A partial cite that names its own section, so it can't simply extend the parent's.
+
+    relative_to is "title" for a section of the title that the parent cites, or "act"
+    for a section number of an Act, which can't be mapped to the US Code.
+    """
+    relative_to: str
+
+
 def parse_text_for_cite(
     text: str, action_dict: Dict[ActionType, Action] = None
 ) -> List[CiteObject]:
@@ -149,79 +244,34 @@ def parse_text_for_cite(
     1. Inline USC cite: "(42 U.S.C. 1395)" → complete
     2. Section-of-title: "Section 101 of title 42..." → complete
     3. Such-title: "Section 101 of such title" → partial (needs title from parent)
-    4. Subsection ref: "subsection (a)(1)" → partial (needs section from parent)
+    4. Act section: "in section 5(a)" with no US Code cite → can't be resolved
+    5. Subsection ref: "subsection (a)(1)" → partial (needs section from parent)
+
+    Quoted text is ignored, as is any "as amended by ..." aside.
     """
-    action_dict = action_dict or {}
-    cites_found: List[CiteObject] = []
-    cite = extract_usc_cite(text)
+    unquoted = QUOTED_REGEX.sub('""', text)
+    target_text = AS_AMENDED_REGEX.sub("", unquoted)
+    path = find_target_path(target_text)
+
+    cite = extract_usc_cite(target_text) or extract_usc_cite(unquoted)
     if cite:
-        print(cite)
-        # If we have a full cite, lets just check for "Clause (i) of" type references
-        extra_cite = find_extra_clause_references(text)
-        if len(extra_cite) > 0:
-            cite += "/" + "/".join(extra_cite)
-            cites_found.append({"text": text, "cite": cite, "complete": True})
-            return cites_found
-        else:
-            cites_found.append({"text": text, "cite": cite, "complete": True})
-            return cites_found
-    regex_match = SEC_TITLE_REGEX.search(text) or TITLE_SEC_REGEX.search(text)
-    print(regex_match)
-    if regex_match:
-        cite = "/us/usc/t{}/s{}".format(
-            regex_match["title"], regex_match["section"].split("(")[0]
-        )
+        return [{"text": text, "cite": append_path(cite, path), "complete": True}]
 
-        # Parse the subsections
-        if "(" in regex_match["section"]:
-            possibles = split_section_text(regex_match["section"].split("(", 1)[1])
-            if len(possibles) > 0:
-                cite += "/" + "/".join(possibles)
+    match = SEC_TITLE_REGEX.search(target_text) or TITLE_SEC_REGEX.search(target_text)
+    if match:
+        cite = f"/us/usc/t{match['title']}{section_to_path(match['section'])}"
+        return [{"text": text, "cite": append_path(cite, path), "complete": True}]
 
-        # Maybe there was an additional subclause
-        if regex_match.groupdict().get("finalsub"):
-            possibles = split_section_text(regex_match["finalsub"].split("(", 1)[0])
-            if len(possibles) > 0:
-                cite += "/" + "/".join(possibles)
-        cites_found.append(
-            {
-                "text": text,
-                "cite": cite,
-                "complete": True,
-            }
-        )
-        print(cites_found)
-    else:
-        regex_match = SUCH_TITLE_REGEX.search(text)
-        if regex_match:
-            cites_found.append(
-                {
-                    "text": text,
-                    "cite": "/s{}".format(regex_match["section"]),
-                    "complete": False,
-                }
-            )
-        else:
-            regex_match = SUB_SEC_REGEX.search(text)
-            if regex_match:
-                # We are splitting and replacing here to handle cases like
-                # subsection (a)(1)
-                # We split on )( so we can get between all the letters, then we remove the edge parens, and put / between them all
-                cites_found.append(
-                    {
-                        "text": text,
-                        "cite": "/"
-                        + "/".join(
-                            [
-                                x.replace("(", "").replace(")", "")
-                                for x in regex_match[1].split(")(")
-                            ]
-                        ),
-                        "complete": False,
-                    }
-                )
+    match = SUCH_SECTION_REGEX.search(target_text)
+    kind = match["kind"].lower() if match else "act"
+    match = match or ACT_SECTION_REGEX.search(target_text)
+    if match:
+        cite = append_path(section_to_path(match["section"]), path)
+        return [{"text": text, "cite": cite, "complete": False, "relative_to": kind}]
 
-    return cites_found
+    if path:
+        return [{"text": text, "cite": append_path("", path), "complete": False}]
+    return []
 
 
 def parse_action_for_cite(action_object: ActionObject, parent_cite: str = "") -> str:
