@@ -120,7 +120,9 @@ export default async function BillLayout({
 				</Box>
 
 				<InterestBadge legislationId={Number(billId)} />
-			<BillTabs />
+				<BillTabs
+					amendmentCount={data._count.legislation_amendment}
+				/>
 				<Paper
 					elevation={0}
 					sx={{

@@ -56,6 +56,7 @@ export const congressTabs: NavigationTabs = {
 	},
 };
 
+import AltRouteIcon from '@mui/icons-material/AltRoute';
 import DifferenceIcon from '@mui/icons-material/Difference';
 import ForumIcon from '@mui/icons-material/Forum';
 import LocalAtmIcon from '@mui/icons-material/LocalAtm';
@@ -65,8 +66,10 @@ import type { Params } from 'next/dist/server/request/params';
 
 export const congressBillTabs = ({
 	params,
+	amendmentCount,
 }: {
 	params: Params;
+	amendmentCount: number;
 }): NavigationTabs => {
 	return {
 		[`/congress/bills/${params.billId}/overview`]: {
@@ -93,6 +96,13 @@ export const congressBillTabs = ({
 			id: 4,
 			icon: <ForumIcon />,
 			label: 'Debates',
+		},
+		[`/congress/bills/${params.billId}/amendments`]: {
+			id: 5,
+			icon: <AltRouteIcon />,
+			label: amendmentCount
+				? `Amendments (${amendmentCount})`
+				: 'Amendments',
 		},
 	};
 };

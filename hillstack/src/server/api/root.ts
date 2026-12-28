@@ -1,4 +1,5 @@
 import { adminRouter } from '~/server/api/routers/admin';
+import { amendmentRouter } from '~/server/api/routers/amendment';
 import { billRouter } from '~/server/api/routers/bill';
 import { congressionalRecordRouter } from '~/server/api/routers/congressionalRecord';
 import { statsRouter } from '~/server/api/routers/stats';
@@ -14,6 +15,7 @@ import { legislatorRouter } from './routers/legislator';
  */
 export const appRouter = createTRPCRouter({
 	admin: adminRouter,
+	amendment: amendmentRouter,
 	bill: billRouter,
 	congressionalRecord: congressionalRecordRouter,
 	legislator: legislatorRouter,

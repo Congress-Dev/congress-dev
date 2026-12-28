@@ -51,9 +51,9 @@ const PageTabs = styled(Tabs)(({ theme }) => ({
 	},
 }));
 
-export function BillTabs() {
+export function BillTabs({ amendmentCount }: { amendmentCount: number }) {
 	const params = useParams();
-	const tabs = congressBillTabs({ params });
+	const tabs = congressBillTabs({ params, amendmentCount });
 	const pathname = usePathname();
 
 	return (
