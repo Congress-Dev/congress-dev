@@ -12,5 +12,6 @@ COPY .env /usr/src/app/.env
 COPY ./src /usr/src/app/src
 COPY ./public /usr/src/app/public
 COPY ./start.sh /usr/src/app/start.sh
+COPY ./publish.sh /usr/src/app/publish.sh
 
 ENTRYPOINT ["bash", "start.sh"]

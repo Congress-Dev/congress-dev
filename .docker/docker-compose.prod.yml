@@ -18,11 +18,11 @@ services:
     # Only builds static files here, so it must not claim port 3000 on the server
     ports: !reset []
     volumes:
-    - /var/www/congress:/usr/src/app/build
+    - /var/www/congress:/usr/src/app/live
     entrypoint:
-    - "yarn"
+    - "bash"
     command:
-    - "build"
+    - "publish.sh"
   congress_hillstack:
     restart: unless-stopped
   congress_postgres:
