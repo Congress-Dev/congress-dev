@@ -455,6 +455,11 @@ def parse_bill(
             # Fetching the sponsors can roll back, which must not undo the above
             session.commit()
             # extract_sponsors_from_form(form_element, new_bill.legislation_id, session)
+            # Versions of a bill are imported at the same time. Only one of them should
+            # add the sponsor, so the others wait here until it commits
+            session.query(Legislation.legislation_id).filter(
+                Legislation.legislation_id == new_bill.legislation_id
+            ).with_for_update().one()
             has_sponsor = (
                 session.query(LegislationSponsorship)
                 .filter(
