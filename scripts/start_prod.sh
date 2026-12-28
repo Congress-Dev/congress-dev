@@ -1,5 +1,6 @@
 docker-compose -f .docker/docker-compose.yml -f .docker/docker-compose.prod.yml build
-docker-compose -f .docker/docker-compose.yml -f .docker/docker-compose.prod.yml down
+# No "down" first: this only replaces containers that changed, so the others stay up.
+# Don't add --remove-orphans, another site on the server shares this project name.
 docker-compose -f .docker/docker-compose.yml -f .docker/docker-compose.prod.yml up -d || exit 1
 
 # The viewer builds and publishes the site, then exits. Fail the deploy if it failed.
