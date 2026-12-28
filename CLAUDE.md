@@ -85,6 +85,9 @@ python3 -m congress_parser.importers.bills       # Bill data
 
 # Run Alembic migrations
 cd backend && alembic upgrade head
+
+# Make an account an admin (it must have signed in once)
+cd backend && python3 -m congress_parser.set_role someone@example.com admin
 ```
 
 ### Frontend (Legacy)

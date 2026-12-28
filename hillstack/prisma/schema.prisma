@@ -729,6 +729,7 @@ model user {
   email          String    @unique @db.VarChar
   emailVerified  DateTime? @db.Timestamp(6) @map("email_verified")
   image          String?   @db.VarChar
+  role           String    @default("user") @db.VarChar
   createdAt      DateTime? @default(now()) @db.Timestamptz(6) @map("created_at")
   updatedAt      DateTime? @default(now()) @db.Timestamptz(6) @map("updated_at")
   account        account[]

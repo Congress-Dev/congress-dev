@@ -1,11 +1,17 @@
 import { PrismaAdapter } from '@auth/prisma-adapter';
-import NextAuth from 'next-auth';
+import NextAuth, { type DefaultSession } from 'next-auth';
 import type { GoogleProfile } from 'next-auth/providers/google';
 import GoogleProvider from 'next-auth/providers/google';
 import { cache } from 'react';
 import { env } from '~/env';
 
 import { db } from '~/server/db';
+
+declare module 'next-auth' {
+	interface Session {
+		user: { id: string; role: string } & DefaultSession['user'];
+	}
+}
 
 const {
 	auth: uncachedAuth,
@@ -50,6 +56,8 @@ const {
 			user: {
 				...session.user,
 				id: user.id,
+				// Sessions live in the database, so this is re-read on each request
+				role: (user as { role?: string }).role ?? 'user',
 			},
 		}),
 	},
