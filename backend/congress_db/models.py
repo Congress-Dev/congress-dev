@@ -1400,6 +1400,146 @@ class CRECSummary(PromptsBase):
     created_at = Column(DateTime(timezone=False), server_default=func.now())
 
 
+class AmendmentStatus(str, enum.Enum):
+    """
+    What became of an amendment. The source only has the text of each action, so this
+    is worked out from the wording, see congress_parser.importers.amendments
+    """
+
+    submitted = "submitted"  # Filed, but never taken up
+    proposed = "proposed"  # Taken up, with no result yet
+    agreed = "agreed"
+    rejected = "rejected"
+    tabled = "tabled"
+    withdrawn = "withdrawn"
+    fell = "fell"  # Lost its place when something else was decided
+    out_of_order = "out_of_order"
+
+
+class LegislationAmendment(Base):
+    """
+    An amendment offered in either chamber to a bill, or to another amendment
+    """
+
+    __tablename__ = "legislation_amendment"
+    __table_args__ = (
+        UniqueConstraint("congress_id", "chamber", "number", name="unq_amendment"),
+    )
+
+    legislation_amendment_id = Column(Integer, primary_key=True)
+    congress_id = Column(
+        Integer,
+        ForeignKey("congress.congress_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    chamber = Column(Enum(LegislationChamber), nullable=False)
+    number = Column(Integer, nullable=False)
+
+    # The bill as the source names it, such as "HCONRES" and 14. legislation_id is
+    # only there when we have that bill.
+    bill_type = Column(String, nullable=False)
+    bill_number = Column(Integer, nullable=False)
+    legislation_id = Column(
+        Integer,
+        ForeignKey("legislation.legislation_id", ondelete="SET NULL"),
+        index=True,
+    )
+    # The bill version it was written against, which the source does not say
+    base_legislation_version_id = Column(
+        Integer,
+        ForeignKey("legislation_version.legislation_version_id", ondelete="SET NULL"),
+        index=True,
+    )
+    # The amendment this one amends
+    parent_amendment_id = Column(
+        Integer,
+        ForeignKey(
+            "legislation_amendment.legislation_amendment_id", ondelete="SET NULL"
+        ),
+        index=True,
+    )
+
+    purpose = Column(String)
+    description = Column(String)
+    status = Column(Enum(AmendmentStatus), nullable=False, index=True)
+    submitted_date = Column(Date)
+    proposed_date = Column(Date)
+    latest_action_date = Column(Date)
+    latest_action_text = Column(String)
+
+    # Kept with its line breaks and indentation. It is a copy, because importing a day
+    # of the Congressional Record again replaces the entry it came from.
+    text = Column(String)
+    crec_granule_id = Column(
+        Integer,
+        ForeignKey("crec_granule.crec_granule_id", ondelete="SET NULL"),
+        index=True,
+    )
+
+    source_updated_at = Column(DateTime(timezone=False))
+    created_at = Column(DateTime(timezone=False), server_default=func.now())
+
+
+class LegislationAmendmentSponsorship(Base):
+    """
+    Represents when a legislator sponsors an amendment
+    """
+
+    __tablename__ = "legislation_amendment_sponsorship"
+
+    legislation_amendment_sponsorship_id = Column(Integer, primary_key=True)
+    legislation_amendment_id = Column(
+        Integer,
+        ForeignKey(
+            "legislation_amendment.legislation_amendment_id", ondelete="CASCADE"
+        ),
+        index=True,
+        nullable=False,
+    )
+    legislator_bioguide_id = Column(
+        String,
+        ForeignKey("legislator.bioguide_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    cosponsor = Column(Boolean, nullable=False)
+    original = Column(Boolean)
+    sponsorship_date = Column(Date)
+    sponsorship_withdrawn_date = Column(Date)
+
+
+class LegislationAmendmentAction(Base):
+    """
+    Something that happened to an amendment, with the vote if there was one
+    """
+
+    __tablename__ = "legislation_amendment_action"
+
+    legislation_amendment_action_id = Column(Integer, primary_key=True)
+    legislation_amendment_id = Column(
+        Integer,
+        ForeignKey(
+            "legislation_amendment.legislation_amendment_id", ondelete="CASCADE"
+        ),
+        index=True,
+        nullable=False,
+    )
+    order_number = Column(Integer, nullable=False)  # 0 is the oldest
+    action_date = Column(Date)
+    text = Column(String)
+    action_type = Column(String)
+
+    roll_number = Column(Integer)
+    yeas = Column(Integer)
+    nays = Column(Integer)
+    # Only there when we have that vote
+    legislation_vote_id = Column(
+        Integer,
+        ForeignKey("legislation_vote.id", ondelete="SET NULL"),
+        index=True,
+    )
+
+
 class User(AuthenticationBase):
     __tablename__ = "user"
 

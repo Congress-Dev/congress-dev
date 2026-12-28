@@ -89,6 +89,7 @@ model congress {
   legislative_policy_area           legislative_policy_area[]
   legislative_subject               legislative_subject[]
   crec_issue                        crec_issue[]
+  legislation_amendment             legislation_amendment[]
 
   @@schema("public")
 }
@@ -114,6 +115,7 @@ model legislation {
   legislative_subject_association     legislative_subject_association[]
   user_legislation                    user_legislation[]
   crec_bill_reference                 crec_bill_reference[]
+  legislation_amendment               legislation_amendment[]
 
   @@unique([chamber, number, legislation_type, congress_id], map: "unq_bill")
   @@index([chamber], map: "ix_legislation_chamber")
@@ -267,6 +269,7 @@ model legislation_version {
   version                  version?                   @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
   legislation_version_tag  legislation_version_tag[]
   user_llm_query           user_llm_query[]
+  legislation_amendment    legislation_amendment[]
 
   @@index([legislation_id], map: "ix_legislation_version_legislation_id")
   @@index([legislation_version], map: "ix_legislation_version_legislation_version")
@@ -276,21 +279,22 @@ model legislation_version {
 }
 
 model legislation_vote {
-  id              Int                 @id @default(autoincrement())
-  number          Int
-  legislation_id  Int?
-  question        String?             @db.VarChar
-  independent     Json?
-  republican      Json?
-  democrat        Json?
-  total           Json?
-  passed          Boolean?
-  chamber         legislationchamber?
-  congress_id     Int?
-  datetime        DateTime?           @db.Timestamp(6)
-  congress        congress?           @relation(fields: [congress_id], references: [congress_id], onDelete: Cascade, onUpdate: NoAction)
-  legislation     legislation?        @relation(fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
-  legislator_vote legislator_vote[]
+  id                           Int                            @id @default(autoincrement())
+  number                       Int
+  legislation_id               Int?
+  question                     String?                        @db.VarChar
+  independent                  Json?
+  republican                   Json?
+  democrat                     Json?
+  total                        Json?
+  passed                       Boolean?
+  chamber                      legislationchamber?
+  congress_id                  Int?
+  datetime                     DateTime?                      @db.Timestamp(6)
+  congress                     congress?                      @relation(fields: [congress_id], references: [congress_id], onDelete: Cascade, onUpdate: NoAction)
+  legislation                  legislation?                   @relation(fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
+  legislator_vote              legislator_vote[]
+  legislation_amendment_action legislation_amendment_action[]
 
   @@index([congress_id], map: "ix_legislation_vote_congress_id")
   @@index([id], map: "ix_legislation_vote_id")
@@ -350,28 +354,29 @@ model legislative_subject_association {
 }
 
 model legislator {
-  legislator_id           Int                       @id @default(autoincrement())
-  bioguide_id             String?                   @unique(map: "ix_legislator_bioguide_id") @db.VarChar
-  first_name              String?                   @db.VarChar
-  middle_name             String?                   @db.VarChar
-  last_name               String?                   @db.VarChar
-  party                   String?                   @db.VarChar
-  state                   String?                   @db.VarChar
-  district                Int?
-  image_url               String?                   @db.VarChar
-  image_source            String?                   @db.VarChar
-  profile                 String?                   @db.VarChar
-  lis_id                  String?                   @db.VarChar
-  job                     legislatorjob?
-  congress_id             Int[]
-  twitter                 String?                   @db.VarChar
-  facebook                String?                   @db.VarChar
-  youtube                 String?                   @db.VarChar
-  instagram               String?                   @db.VarChar
-  legislation_sponsorship legislation_sponsorship[]
-  legislator_vote         legislator_vote[]
-  user_legislator         user_legislator[]
-  crec_speech             crec_speech[]
+  legislator_id                     Int                                 @id @default(autoincrement())
+  bioguide_id                       String?                             @unique(map: "ix_legislator_bioguide_id") @db.VarChar
+  first_name                        String?                             @db.VarChar
+  middle_name                       String?                             @db.VarChar
+  last_name                         String?                             @db.VarChar
+  party                             String?                             @db.VarChar
+  state                             String?                             @db.VarChar
+  district                          Int?
+  image_url                         String?                             @db.VarChar
+  image_source                      String?                             @db.VarChar
+  profile                           String?                             @db.VarChar
+  lis_id                            String?                             @db.VarChar
+  job                               legislatorjob?
+  congress_id                       Int[]
+  twitter                           String?                             @db.VarChar
+  facebook                          String?                             @db.VarChar
+  youtube                           String?                             @db.VarChar
+  instagram                         String?                             @db.VarChar
+  legislation_sponsorship           legislation_sponsorship[]
+  legislator_vote                   legislator_vote[]
+  user_legislator                   user_legislator[]
+  crec_speech                       crec_speech[]
+  legislation_amendment_sponsorship legislation_amendment_sponsorship[]
 
   @@index([district], map: "ix_legislator_district")
   @@index([lis_id], map: "ix_legislator_lis_id")
@@ -693,47 +698,47 @@ model legislation_version_tag {
 }
 
 model account {
-  provider            String    @db.VarChar
-  providerAccountId String    @db.VarChar @map("provider_account_id")
-  userId             String    @db.VarChar @map("user_id")
-  type                String    @db.VarChar
-  refresh_token       String?   @db.VarChar
-  access_token        String?   @db.VarChar
-  expires_at          Int?
-  token_type          String?   @db.VarChar
-  scope               String?   @db.VarChar
-  id_token            String?   @db.VarChar
-  session_state       String?   @db.VarChar
-  createdAt          DateTime? @default(now()) @db.Timestamptz(6) @map("created_at")
-  updatedAt          DateTime? @default(now()) @db.Timestamptz(6) @map("updated_at")
-  user                user      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  provider          String    @db.VarChar
+  providerAccountId String    @map("provider_account_id") @db.VarChar
+  userId            String    @map("user_id") @db.VarChar
+  type              String    @db.VarChar
+  refresh_token     String?   @db.VarChar
+  access_token      String?   @db.VarChar
+  expires_at        Int?
+  token_type        String?   @db.VarChar
+  scope             String?   @db.VarChar
+  id_token          String?   @db.VarChar
+  session_state     String?   @db.VarChar
+  createdAt         DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime? @default(now()) @map("updated_at") @db.Timestamptz(6)
+  user              user      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@id([provider, providerAccountId], map: "account_pk")
   @@schema("authentication")
 }
 
 model session {
-  sessionToken String    @id @db.VarChar @map("session_token")
-  userId       String    @db.VarChar @map("user_id")
-  expires       DateTime  @db.Timestamptz(6)
-  createdAt    DateTime? @default(now()) @db.Timestamptz(6) @map("created_at")
-  updatedAt    DateTime? @default(now()) @db.Timestamptz(6) @map("updated_at")
-  user          user      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  sessionToken String    @id @map("session_token") @db.VarChar
+  userId       String    @map("user_id") @db.VarChar
+  expires      DateTime  @db.Timestamptz(6)
+  createdAt    DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime? @default(now()) @map("updated_at") @db.Timestamptz(6)
+  user         user      @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@schema("authentication")
 }
 
 model user {
-  id             String    @id @db.VarChar @default(cuid())
-  name           String?   @db.VarChar
-  email          String    @unique @db.VarChar
-  emailVerified  DateTime? @db.Timestamp(6) @map("email_verified")
-  image          String?   @db.VarChar
-  role           String    @default("user") @db.VarChar
-  createdAt      DateTime? @default(now()) @db.Timestamptz(6) @map("created_at")
-  updatedAt      DateTime? @default(now()) @db.Timestamptz(6) @map("updated_at")
-  account        account[]
-  session        session[]
+  id            String    @id @default(cuid()) @db.VarChar
+  name          String?   @db.VarChar
+  email         String    @unique @db.VarChar
+  emailVerified DateTime? @map("email_verified") @db.Timestamp(6)
+  image         String?   @db.VarChar
+  role          String    @default("user") @db.VarChar
+  createdAt     DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime? @default(now()) @map("updated_at") @db.Timestamptz(6)
+  account       account[]
+  session       session[]
 
   @@schema("authentication")
 }
@@ -762,18 +767,19 @@ model crec_issue {
 }
 
 model crec_granule {
-  crec_granule_id Int            @id @default(autoincrement())
-  crec_issue_id   Int?
-  granule_id      String?        @unique(map: "uq_crec_granule_granule_id") @db.VarChar
-  section         crecsection?
-  title           String?        @db.VarChar
-  page_start      String?        @db.VarChar
-  page_end        String?        @db.VarChar
-  order_number    Int?
-  created_at      DateTime?      @default(now()) @db.Timestamp(6)
-  crec_issue      crec_issue?    @relation(fields: [crec_issue_id], references: [crec_issue_id], onDelete: Cascade, onUpdate: NoAction)
-  crec_speech     crec_speech[]
-  crec_summary    crec_summary[]
+  crec_granule_id       Int                     @id @default(autoincrement())
+  crec_issue_id         Int?
+  granule_id            String?                 @unique(map: "uq_crec_granule_granule_id") @db.VarChar
+  section               crecsection?
+  title                 String?                 @db.VarChar
+  page_start            String?                 @db.VarChar
+  page_end              String?                 @db.VarChar
+  order_number          Int?
+  created_at            DateTime?               @default(now()) @db.Timestamp(6)
+  crec_issue            crec_issue?             @relation(fields: [crec_issue_id], references: [crec_issue_id], onDelete: Cascade, onUpdate: NoAction)
+  crec_speech           crec_speech[]
+  crec_summary          crec_summary[]
+  legislation_amendment legislation_amendment[]
 
   @@index([crec_issue_id], map: "ix_crec_granule_crec_issue_id")
   @@index([section], map: "ix_crec_granule_section")
@@ -781,16 +787,16 @@ model crec_granule {
 }
 
 model crec_speech {
-  crec_speech_id         Int                  @id @default(autoincrement())
+  crec_speech_id         Int                   @id @default(autoincrement())
   crec_granule_id        Int?
-  speaker_raw            String?              @db.VarChar
-  legislator_bioguide_id String?              @db.VarChar
+  speaker_raw            String?               @db.VarChar
+  legislator_bioguide_id String?               @db.VarChar
   order_number           Int?
-  content_text           String?              @db.VarChar
+  content_text           String?               @db.VarChar
   word_count             Int?
-  created_at             DateTime?            @default(now()) @db.Timestamp(6)
-  crec_granule           crec_granule?        @relation(fields: [crec_granule_id], references: [crec_granule_id], onDelete: Cascade, onUpdate: NoAction)
-  legislator             legislator?          @relation(fields: [legislator_bioguide_id], references: [bioguide_id], onDelete: SetNull, onUpdate: NoAction)
+  created_at             DateTime?             @default(now()) @db.Timestamp(6)
+  crec_granule           crec_granule?         @relation(fields: [crec_granule_id], references: [crec_granule_id], onDelete: Cascade, onUpdate: NoAction)
+  legislator             legislator?           @relation(fields: [legislator_bioguide_id], references: [bioguide_id], onDelete: SetNull, onUpdate: NoAction)
   crec_bill_reference    crec_bill_reference[]
 
   @@index([crec_granule_id], map: "ix_crec_speech_crec_granule_id")
@@ -830,6 +836,93 @@ model crec_summary {
   @@index([crec_issue_id], map: "ix_crec_summary_crec_issue_id")
   @@index([prompt_batch_id], map: "ix_crec_summary_prompt_batch_id")
   @@schema("prompts")
+}
+
+model legislation_amendment {
+  legislation_amendment_id          Int                                 @id @default(autoincrement())
+  congress_id                       Int
+  chamber                           legislationchamber
+  number                            Int
+  bill_type                         String                              @db.VarChar
+  bill_number                       Int
+  legislation_id                    Int?
+  base_legislation_version_id       Int?
+  parent_amendment_id               Int?
+  purpose                           String?                             @db.VarChar
+  description                       String?                             @db.VarChar
+  status                            amendmentstatus
+  submitted_date                    DateTime?                           @db.Date
+  proposed_date                     DateTime?                           @db.Date
+  latest_action_date                DateTime?                           @db.Date
+  latest_action_text                String?                             @db.VarChar
+  text                              String?                             @db.VarChar
+  crec_granule_id                   Int?
+  source_updated_at                 DateTime?                           @db.Timestamp(6)
+  created_at                        DateTime?                           @default(now()) @db.Timestamp(6)
+  congress                          congress                            @relation(fields: [congress_id], references: [congress_id], onDelete: Cascade, onUpdate: NoAction)
+  legislation                       legislation?                        @relation(fields: [legislation_id], references: [legislation_id], onDelete: SetNull, onUpdate: NoAction)
+  legislation_version               legislation_version?                @relation(fields: [base_legislation_version_id], references: [legislation_version_id], onDelete: SetNull, onUpdate: NoAction)
+  crec_granule                      crec_granule?                       @relation(fields: [crec_granule_id], references: [crec_granule_id], onDelete: SetNull, onUpdate: NoAction)
+  parent_amendment                  legislation_amendment?              @relation("amendment_parent", fields: [parent_amendment_id], references: [legislation_amendment_id], onDelete: SetNull, onUpdate: NoAction)
+  child_amendments                  legislation_amendment[]             @relation("amendment_parent")
+  legislation_amendment_sponsorship legislation_amendment_sponsorship[]
+  legislation_amendment_action      legislation_amendment_action[]
+
+  @@unique([congress_id, chamber, number], map: "unq_amendment")
+  @@index([legislation_id], map: "ix_legislation_amendment_legislation_id")
+  @@index([base_legislation_version_id], map: "ix_legislation_amendment_base_legislation_version_id")
+  @@index([parent_amendment_id], map: "ix_legislation_amendment_parent_amendment_id")
+  @@index([status], map: "ix_legislation_amendment_status")
+  @@index([crec_granule_id], map: "ix_legislation_amendment_crec_granule_id")
+  @@schema("public")
+}
+
+model legislation_amendment_sponsorship {
+  legislation_amendment_sponsorship_id Int                   @id @default(autoincrement())
+  legislation_amendment_id             Int
+  legislator_bioguide_id               String                @db.VarChar
+  cosponsor                            Boolean
+  original                             Boolean?
+  sponsorship_date                     DateTime?             @db.Date
+  sponsorship_withdrawn_date           DateTime?             @db.Date
+  legislation_amendment                legislation_amendment @relation(fields: [legislation_amendment_id], references: [legislation_amendment_id], onDelete: Cascade, onUpdate: NoAction)
+  legislator                           legislator            @relation(fields: [legislator_bioguide_id], references: [bioguide_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([legislation_amendment_id], map: "ix_legislation_amendment_sponsorship_legislation_amendment_id")
+  @@index([legislator_bioguide_id], map: "ix_legislation_amendment_sponsorship_legislator_bioguide_id")
+  @@schema("public")
+}
+
+model legislation_amendment_action {
+  legislation_amendment_action_id Int                   @id @default(autoincrement())
+  legislation_amendment_id        Int
+  order_number                    Int
+  action_date                     DateTime?             @db.Date
+  text                            String?               @db.VarChar
+  action_type                     String?               @db.VarChar
+  roll_number                     Int?
+  yeas                            Int?
+  nays                            Int?
+  legislation_vote_id             Int?
+  legislation_amendment           legislation_amendment @relation(fields: [legislation_amendment_id], references: [legislation_amendment_id], onDelete: Cascade, onUpdate: NoAction)
+  legislation_vote                legislation_vote?     @relation(fields: [legislation_vote_id], references: [id], onDelete: SetNull, onUpdate: NoAction)
+
+  @@index([legislation_amendment_id], map: "ix_legislation_amendment_action_legislation_amendment_id")
+  @@index([legislation_vote_id], map: "ix_legislation_amendment_action_legislation_vote_id")
+  @@schema("public")
+}
+
+enum amendmentstatus {
+  submitted
+  proposed
+  agreed
+  rejected
+  tabled
+  withdrawn
+  fell
+  out_of_order
+
+  @@schema("public")
 }
 
 enum crecsection {
