@@ -1,89 +1,54 @@
 #!/bin/bash
+# Nightly import of bills and what belongs to them, on the parser server
+# (parser.congress.dev). It uses a checkout of its own, which it updates to master
+# first, so merged changes are used the same night.
+#
+# Scheduled in mustyoshi's crontab (times are UTC there):
+#   0 7 * * * bash /home/mustyoshi/congress-import/scripts/import.sh >> /home/mustyoshi/import.log 2>&1
+#
+# Settings come from ~/congress-import.env: db_host, db_user, db_pass, db_table,
+# CONGRESS_API_KEY and DISCORD_WEBHOOK. Keep them out of this file, the repository is
+# public.
+#
+# backend/.sources needs the legislator files that the bioguide importer reads. They
+# aren't in the repository.
 
-cd /home/mustyoshi/Github/congress-dev/backend
-rm bills/*
+ENV_FILE="$HOME/congress-import.env"
+IMAGE=congress_import
 
-cd /home/mustyoshi/Github/congress-dev
-TABLE_NAME="us_code_2025"
+# In a function, so that updating this file doesn't affect the run in progress
+main() {
+    cd "$(dirname "$0")/.." || exit 1
 
-docker rm congress-bill-parser && true
+    exec 9> "$HOME/congress-import.lock"
+    if ! flock -n 9; then
+        echo "The previous import is still running"
+        exit 1
+    fi
 
-docker-compose -f .docker/docker-compose.yml build congress_parser_api
+    echo "=== $(date -u) import started"
+    git pull -q --ff-only || echo "Could not update, using $(git log -1 --format=%h)"
+    docker build -q -t "$IMAGE" -f backend/.docker/Dockerfile backend || exit 1
 
-# Import bills first
-docker run --name congress-bill-parser --entrypoint "python3" \
- --env db_host=10.0.0.248 --env db_user=parser --env db_pass=parser \
-  --env CONGRESS_API_KEY=By7KBbvlbNsDfoBPLxVAaZj3hvm7aQOnwLOhxvOo \
- --env db_table=${TABLE_NAME} --env PARSE_THREADS=16 \
- --env DISCORD_WEBHOOK=https://discord.com/api/webhooks/817897502442913822/M-6FpliQvtba68dSnL6AqviGkRgSZb5Jan0Hte841WrIxmJiWFWoEN5caWSxahf0Ydha \
- -v /home/mustyoshi/Github/congress-dev/backend/bills:/bills \
- congress_parser_api -m congress_parser.importers.bills
+    run bills
+    # The models are turned off for now. To use them again, add "run prompts" at the
+    # end: it can take days, and nothing should have to wait for it.
+    run bioguide
+    run sponsors
+    run actions
+    run votes
+    run statuses
+    run cleanup
+    echo "=== $(date -u) import finished"
+}
 
-docker rm congress-bill-parser && true
-# Run prompts
-docker run --name congress-bill-parser --entrypoint "python3" \
- --env db_host=10.0.0.248 --env db_user=parser --env db_pass=parser \
- --env db_table=${TABLE_NAME} \
- --env DISCORD_WEBHOOK=https://discord.com/api/webhooks/817897502442913822/M-6FpliQvtba68dSnL6AqviGkRgSZb5Jan0Hte841WrIxmJiWFWoEN5caWSxahf0Ydha \
- -v /home/mustyoshi/Github/congress-dev/backend/bills:/bills \
- congress_parser_api -m congress_parser.importers.prompts
+run() {
+    echo "=== $(date -u) $1"
+    docker run --rm --entrypoint python3 --env-file "$ENV_FILE" \
+        --env PARSE_THREADS="${PARSE_THREADS:-12}" \
+        "$IMAGE" -m "congress_parser.importers.$1" ||
+        echo "=== $1 failed"
+}
 
-docker run --name congress-bill-parser --entrypoint "python3" \
- --env db_host=10.0.0.248 --env db_user=parser --env db_pass=parser \
- --env db_table=${TABLE_NAME} \
- --env DISCORD_WEBHOOK=https://discord.com/api/webhooks/817897502442913822/M-6FpliQvtba68dSnL6AqviGkRgSZb5Jan0Hte841WrIxmJiWFWoEN5caWSxahf0Ydha \
- -v /home/mustyoshi/Github/congress-dev/backend/bills:/bills \
- congress_parser_api -m congress_parser.importers.bioguide
-docker rm congress-bill-parser && true
-# Grab sponsors
-docker run --name congress-bill-parser --entrypoint "python3" \
- --env db_host=10.0.0.248 --env db_user=parser --env db_pass=parser \
- --env db_table=${TABLE_NAME} \
- --env CONGRESS_API_KEY=${CONGRESS_API_KEY} \
- --env DISCORD_WEBHOOK=https://discord.com/api/webhooks/817897502442913822/M-6FpliQvtba68dSnL6AqviGkRgSZb5Jan0Hte841WrIxmJiWFWoEN5caWSxahf0Ydha \
- -v /home/mustyoshi/Github/congress-dev/backend/bills:/bills \
- congress_parser_api -m congress_parser.importers.sponsors
-
-docker run --name congress-bill-parser --entrypoint "python3" \
- --env db_host=10.0.0.248 --env db_user=parser --env db_pass=parser \
- --env db_table=${TABLE_NAME} \
- --env DISCORD_WEBHOOK=https://discord.com/api/webhooks/817897502442913822/M-6FpliQvtba68dSnL6AqviGkRgSZb5Jan0Hte841WrIxmJiWFWoEN5caWSxahf0Ydha \
- -v /home/mustyoshi/Github/congress-dev/backend/bills:/bills \
- congress_parser_api -m congress_parser.importers.releases --release-point="https://uscode.house.gov/download/releasepoints/us/pl/118/209not159/xml_uscAll@118-209not159.zip"
-docker rm congress-bill-parser && true
-# Run action importer
-docker run --name congress-bill-parser --entrypoint "python3" \
- --env db_host=10.0.0.248 --env db_user=parser --env db_pass=parser \
- --env db_table=${TABLE_NAME} \
- --env CONGRESS_API_KEY=${CONGRESS_API_KEY} \
- --env DISCORD_WEBHOOK=https://discord.com/api/webhooks/817897502442913822/M-6FpliQvtba68dSnL6AqviGkRgSZb5Jan0Hte841WrIxmJiWFWoEN5caWSxahf0Ydha \
- -v /home/mustyoshi/Github/congress-dev/backend/bills:/bills \
- congress_parser_api -m congress_parser.importers.actions
-
-docker rm congress-bill-parser && true
-# Run action importer
-docker run --name congress-bill-parser --entrypoint "python3" \
- --env db_host=10.0.0.248 --env db_user=parser --env db_pass=parser \
- --env db_table=${TABLE_NAME} \
- --env DISCORD_WEBHOOK=https://discord.com/api/webhooks/817897502442913822/M-6FpliQvtba68dSnL6AqviGkRgSZb5Jan0Hte841WrIxmJiWFWoEN5caWSxahf0Ydha \
- -v /home/mustyoshi/Github/congress-dev/backend/bills:/bills \
- congress_parser_api -m congress_parser.importers.votes
-
-docker rm congress-bill-parser && true
-# Run action importer
-docker run --name congress-bill-parser --entrypoint "python3" \
- --env db_host=10.0.0.248 --env db_user=parser --env db_pass=parser \
- --env db_table=${TABLE_NAME} \
- --env DISCORD_WEBHOOK=https://discord.com/api/webhooks/817897502442913822/M-6FpliQvtba68dSnL6AqviGkRgSZb5Jan0Hte841WrIxmJiWFWoEN5caWSxahf0Ydha \
- -v /home/mustyoshi/Github/congress-dev/backend/bills:/bills \
- congress_parser_api -m congress_parser.importers.statuses
-
-docker rm congress-bill-parser && true
-
-docker run --name congress-bill-cleanup --entrypoint "python3" \
- --env db_host=10.0.0.248 --env db_user=parser --env db_pass=parser \
- --env db_table=${TABLE_NAME} --env PARSE_THREADS=16 \
- --env DISCORD_WEBHOOK=https://discord.com/api/webhooks/817897502442913822/M-6FpliQvtba68dSnL6AqviGkRgSZb5Jan0Hte841WrIxmJiWFWoEN5caWSxahf0Ydha \
-  congress_parser_api -m congress_parser.importers.cleanup
-
-docker rm congress-bill-cleanup && true
+main "$@"
+exit

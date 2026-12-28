@@ -64,6 +64,7 @@ from congress_db.models import (
     LegislationVersionEnum,
     LegislationChamber,
     LegislationType,
+    PromptBatch,
     USCContentDiff,
     USCContent,
     Version,
@@ -306,6 +307,7 @@ def clear_incomplete_bill(
     """
     Removes what an interrupted import left behind, so it can be imported again.
     Anything that refers to the content, such as parsed actions, goes with it.
+    So do the records of the prompts it went through, for them to run on all of it.
     """
     for model in [USCContentDiff, USCContent, USCSection]:
         session.query(model).filter(model.version_id == bill_version.version_id).delete(
@@ -313,6 +315,9 @@ def clear_incomplete_bill(
         )
     session.query(LegislationContent).filter(
         LegislationContent.legislation_version_id == bill_version.legislation_version_id
+    ).delete(synchronize_session=False)
+    session.query(PromptBatch).filter(
+        PromptBatch.legislation_version_id == bill_version.legislation_version_id
     ).delete(synchronize_session=False)
 
 
