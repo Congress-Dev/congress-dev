@@ -112,7 +112,8 @@ regex_holder = {
     ],
     ActionType.STRIKE_TEXT_MULTIPLE: [
         r"in (?P<target>.+?), by striking \"(?P<to_remove_text>.+?)\" and inserting \"(?P<to_replace>.+?)\" each place the term appears;",
-        r"by striking \"(?P<to_remove_text>.+?)\" each place such term appears and inserting \"(?P<to_replace>.+?)\"",
+        r"by striking \"(?P<to_remove_text>[^\"]+)\" and inserting \"(?P<to_replace>[^\"]+)\" each place",
+        r"by striking \"(?P<to_remove_text>.+?)\" each place (?:it|(?:such|the|that) (?:term|phrase)) appears and inserting \"(?P<to_replace>.+?)\"",
     ],
     ActionType.STRIKE_INSERT_SECTION: [
         r"by striking \"(?P<to_remove_section>.+?)\" and inserting the following:"
@@ -136,7 +137,7 @@ regex_holder = {
         r"^by inserting \"(?P<to_insert_text>.+?)\" after \"(?P<to_remove_text>.+?)\";?",
     ],
     ActionType.INSERT_TEXT_BEFORE: [
-        r"in (?P<target>.+?), by inserting before the (?P<period_at_end>period at the end) the following\s*\"(?P<to_insert_text>.+?)\";?\s*(?:and)?"
+        r"(?:in (?P<target>.+?), )?by inserting before the (?P<period_at_end>period at the end) the following:?\s*\"(?P<to_insert_text>.+?)\";?\s*(?:and)?"
     ],
     ActionType.INSERT_TEXT: [
         r"(?:(?P<target>.+?) of (?P<within>.+?) is amended )?by inserting \"(?P<to_insert_text>.+?)\" before \"(?P<target_text>.+?)\".?"
@@ -147,14 +148,14 @@ regex_holder = {
         r"by adding at the end the following: \"(?P<to_replace>.+?)\"",
     ],
     ActionType.STRIKE_SECTION_INSERT: [
-        r"by striking (?P<target>(?:sub)?(?:section|paragraph) .+?) and inserting the following:"
+        r"by striking (?P<target>(?:sub)?(?:section|paragraph|clause) .+?) and inserting the following:"
     ],
     ActionType.STRIKE_SUBSECTION: [  # Done?
-        r"(?P<target>.+?)(?: of (?P<within>.+?),?)? is (?:further )?amended.? by striking (?P<to_remove_section>(?:sub)?(?:section|paragraph) .+?)(?:;|\.)",
-        r"by striking (?P<to_remove_section>(?:sub)?(?:section|paragraph) .+?)(?:;|\.)",
+        r"(?P<target>.+?)(?: of (?P<within>.+?),?)? is (?:further )?amended.? by striking (?P<to_remove_section>(?:sub)?(?:section|paragraph|clause) .+?)(?:;|\.)",
+        r"by striking (?P<to_remove_section>(?:sub)?(?:section|paragraph|clause) .+?)(?:;|\.)",
     ],
     ActionType.STRIKE_PARAGRAPHS_MULTIPLE: [
-        r"by striking paragraphs (?P<to_remove_sections>.+?)(?:;|\.)"
+        r"by striking (?:sub)?(?:section|paragraph|clause)s (?P<to_remove_sections>.+?)(?:;|\.)"
     ],
     ActionType.REDESIGNATE: [  # Done
         r"by redesignating (?P<target>.+?) as (?P<redesignation>.+?)(;|\.)",

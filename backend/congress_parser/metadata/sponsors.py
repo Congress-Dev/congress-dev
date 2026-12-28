@@ -49,7 +49,12 @@ def extract_sponsors_from_api(congress, bill_obj, legislation_id, session) -> Li
     congress_number = session.query(Congress).filter_by(congress_id=congress).first().session_number;
     url = f"https://api.congress.gov/v3/bill/{congress_number}/{chamberLookup[bill_obj['chamber']]}/{bill_obj['bill_number']}?format=json&api_key={CONGRESS_API_KEY}"
 
-    response = requests.get(url)
+    try:
+        response = requests.get(url, timeout=30)
+    except requests.RequestException as e:
+        # Don't log the exception itself, it includes the url with the api key
+        logging.error(f"Failed to fetch sponsors: {type(e).__name__}")
+        return
     if response.status_code == 200:
         try:
             data = response.json()
@@ -68,6 +73,8 @@ def extract_sponsors_from_api(congress, bill_obj, legislation_id, session) -> Li
                 sponsors.append(new_sponsor)
         except Exception as e:
             logging.error("Uncaught exception", exc_info=e)
+            # The caller keeps using the session
+            session.rollback()
     else:
         logging.error(f"Failed to fetch data. Status code: {response.status_code}")
         logging.error(response.text)

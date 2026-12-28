@@ -31,7 +31,7 @@ congress-dev/
 - **SQLAlchemy ~1.4**: ORM with PostgreSQL (psycopg2-binary)
 - **Alembic**: Database migrations (`backend/.alembic/`)
 - **Parsing**: lxml for XML, spacy for NLP, litellm for LLM integration, chromadb for vector search
-- **Python version**: 3.13 in Docker, CI runs on 3.9
+- **Python version**: 3.13 in Docker and CI
 
 ### Frontend — Legacy (`frontend/`)
 - React 18, React Router v5, react-scripts (CRA with react-app-rewired)
@@ -245,7 +245,7 @@ Key enums (from `congress_db/models.py`):
 
 ## CI/CD Pipeline
 
-1. **Tests** (`.github/workflows/tests.yml`): Runs on every push to any branch. Sets up Python 3.9 venv, installs from `requirements.txt`, runs `pytest congress_parser`.
+1. **Tests** (`.github/workflows/tests.yml`): Runs on every push to any branch. Sets up Python 3.13 venv, installs from `requirements.txt`, runs `pytest congress_parser`.
 2. **Deploy** (`.github/workflows/deploy.yml`): Triggers on push to `master`. Pulls latest code, builds Docker containers with production compose overlay, runs `scripts/start_prod.sh`.
 
 ## Key Files for Common Tasks

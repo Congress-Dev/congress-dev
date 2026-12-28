@@ -32,7 +32,6 @@ ZIP filename convention: BILLS-{congress}{chamber}{number}{version}.xml
     e.g. BILLS-118hr1234ih.xml = 118th Congress, House, bill 1234, Introduced in House
 """
 
-from collections import defaultdict
 import os
 import re
 import sys
@@ -60,6 +59,7 @@ from congress_parser.actions.redesignate import redesignate
 from congress_db.models import (
     Legislation,
     LegislationContent,
+    LegislationSponsorship,
     LegislationVersion,
     LegislationVersionEnum,
     LegislationChamber,
@@ -194,130 +194,126 @@ def find_or_create_bill(bill_obj: dict, title: str, session: "SQLAlchemy.session
     return (new_bill, new_bill_version)
 
 
+# Tags that hold the text of the element they are in, rather than structure
+TEXT_TAG_REGEX = re.compile(r"content|chapeau|notes|text")
+
+
+def element_text(element: Element) -> str:
+    """Text of the element including nested tags, but not what follows the element"""
+    text = convert_to_text(element)
+    tail = unidecode(element.tail or "").replace("--", "-")
+    return text[: len(text) - len(tail)] if tail else text
+
+
 def recursive_bill_content(
-    content_id: int,
+    content_id: Optional[int],
     search_element: Element,
     order: int,
     legis_version_id: int,
-    parents: dict,
-    path: str,
-    vers_id: int,
-    parent_cite: str = "",
-    session: "SQLAlchemy.session" = None,
-) -> List[LegislationContent]:
+    session: "SQLAlchemy.session",
+) -> None:
     """
     Recursively traverses the bill XML tree starting from <legis-body>,
     creating LegislationContent records for each structural element.
 
-    Bill XML elements follow a consistent child layout:
-        [0] = <enum> (e.g. "(a)", "1.", "SEC. 2.")
-        [1] = <header>/<heading> (section title) OR <text>/<content> if no heading
-        [2] = <text>/<content>/<chapeau>/<notes> (body text, if heading exists)
+    Bill XML elements consist of these children, all of them optional:
+        <enum> (e.g. "(a)", "1.", "SEC. 2.")
+        <header>/<heading> (section title)
+        <text>/<content>/<chapeau>/<notes> (body text)
+        nested structural elements
+        <continuation-text> (body text that resumes after the nested elements)
 
     Only elements with an "id" attribute are considered structural (sections,
-    subsections, paragraphs, etc.). Elements without "id" are skipped during
-    recursion.
+    subsections, paragraphs, etc.). Text after the first body text gets a record of its
+    own, so that it keeps its position. Records are flushed but not committed, so the
+    caller can store a bill as a whole or not at all.
     """
-    extracted_action = []
-    res: List[LegislationContent] = []
-    content = None
+    # Comments and processing instructions don't have a string as their tag
+    children = [x for x in search_element if isinstance(x.tag, str)]
+    content = LegislationContent(
+        content_type=search_element.tag,
+        parent_id=content_id,
+        order_number=order,
+        legislation_version_id=legis_version_id,
+        lc_ident=search_element.attrib.get("id"),
+    )
+    nested = []
+    for child in children:
+        if child.tag == "enum":
+            content.section_display = element_text(child)
+        elif "head" in child.tag:
+            content.heading = content.heading or element_text(child).strip() or None
+        elif TEXT_TAG_REGEX.search(child.tag):
+            if content.content_str is None and "continuation" not in child.tag:
+                content.content_str = element_text(child)
+            else:
+                nested.append(child)
+        elif "id" in child.attrib and len(child) > 0:
+            nested.append(child)
+    session.add(content)
+    session.flush()
 
-    if search_element.tag == "legis-body":
-        # Root node of the bill body — container for all sections
-        content = LegislationContent(
-            content_type=search_element.tag,
-            parent_id=content_id,
-            order_number=order,
-            legislation_version_id=legis_version_id,
-            section_display=None,
-            content_str=None,
-        )
-    elif ("id" in search_element.attrib) and len(search_element) > 1:
-        # Structural element with children: extract enum, heading, and content text.
-        # Child layout: [0]=enum, [1]=heading (or content if no heading), [2]=content text
-        enum = search_element[0]
-        heading = search_element[1]
-        content_str = None
-        if len(search_element) > 2:
-            content_elem = search_element[2]
-            if (
-                "content" in content_elem.tag
-                or "chapeau" in content_elem.tag
-                or "notes" in content_elem.tag
-                or "text" in content_elem.tag
-            ):
-                content_str = convert_to_text(content_elem)
-        if "head" in heading.tag:
-            # Standard case: [1] is a heading element (e.g. <header>, <heading>)
-            content = LegislationContent(
-                content_type=search_element.tag,
-                parent_id=content_id,
-                order_number=order,
-                legislation_version_id=legis_version_id,
-                section_display=enum.text,
-                content_str=content_str,
-                heading=heading.text if heading is not None else None,
-                lc_ident=search_element.attrib.get("id", None),
-            )
-        else:
-            # No heading — [1] is actually content/text, not a heading
-            content_elem = heading
-            if (
-                "content" in content_elem.tag
-                or "chapeau" in content_elem.tag
-                or "notes" in content_elem.tag
-                or "text" in content_elem.tag
-            ):
-                content_str = convert_to_text(content_elem)
-            content = LegislationContent(
-                content_type=search_element.tag,
-                parent_id=content_id,
-                order_number=order,
-                legislation_version_id=legis_version_id,
-                section_display=enum.text,
-                content_str=content_str,
-                # heading=heading.text if heading is not None else None,
-            )
-    else:
-        logging.debug(
-            f"Items look like: {search_element.tag} and {len(search_element)}"
-        )
-    if content is not None:
-        # print(content.content_type, content.content_str)
-        session.add(content)
-    if True:
-        root_path = search_element.getroottree().getpath(search_element)
-        sections = root_path.split("/section")
-        if len(sections) > 2 and search_element.tag != "legis-body":
-            pass
-        elif "quote" in root_path:
-            # print("Within quote")
-            pass
-    if (search_element.tag == "legis-body" or "id" in search_element.attrib) and len(
-        search_element
-    ) > 0:
-        if content is not None:
-            content.action_parse = extracted_action
-            session.commit()
-        order = 0
-
-        for elem in search_element:
-            if "id" in elem.attrib:
-                res.extend(
-                    recursive_bill_content(
-                        content.legislation_content_id,
-                        elem,
-                        order,
-                        legis_version_id,
-                        parents,
-                        path,
-                        vers_id,
-                        parent_cite,
-                        session=session,
-                    )
+    for index, child in enumerate(nested):
+        if TEXT_TAG_REGEX.search(child.tag):
+            session.add(
+                LegislationContent(
+                    content_type=child.tag,
+                    parent_id=content.legislation_content_id,
+                    order_number=index,
+                    legislation_version_id=legis_version_id,
+                    content_str=element_text(child),
                 )
-                order = order + 1
-    return res
+            )
+            # Ids have to follow the order of the document
+            session.flush()
+        else:
+            recursive_bill_content(
+                content.legislation_content_id, child, index, legis_version_id, session
+            )
+
+
+def count_structure(element: Element) -> int:
+    """Number of structural elements below the element that every import stores"""
+    return sum(
+        1 + count_structure(x) for x in element if "id" in x.attrib and len(x) > 1
+    )
+
+
+def is_import_complete(
+    bill_version: LegislationVersion, root: Element, session: "SQLAlchemy.session"
+) -> bool:
+    """
+    Whether everything in the bill was stored. completed_at alone doesn't say, because
+    older imports didn't set it.
+    """
+    if bill_version.completed_at is not None:
+        return True
+    stored = (
+        session.query(LegislationContent)
+        .filter(
+            LegislationContent.legislation_version_id
+            == bill_version.legislation_version_id
+        )
+        .count()
+    )
+    # The legis-body has a record of its own
+    return stored >= sum(1 + count_structure(x) for x in root.xpath("//legis-body"))
+
+
+def clear_incomplete_bill(
+    bill_version: LegislationVersion, session: "SQLAlchemy.session"
+) -> None:
+    """
+    Removes what an interrupted import left behind, so it can be imported again.
+    Anything that refers to the content, such as parsed actions, goes with it.
+    """
+    for model in [USCContentDiff, USCContent, USCSection]:
+        session.query(model).filter(model.version_id == bill_version.version_id).delete(
+            synchronize_session=False
+        )
+    session.query(LegislationContent).filter(
+        LegislationContent.legislation_version_id == bill_version.legislation_version_id
+    ).delete(synchronize_session=False)
 
 
 def check_for_existing_legislation_version(bill_obj: object) -> Optional[LegislationVersion]:
@@ -348,50 +344,21 @@ def check_for_existing_legislation_version(bill_obj: object) -> Optional[Legisla
     return result[0] if len(result) > 0 else None
 
 
-def retrieve_existing_legislations(session) -> List[dict]:
-    """
-    Retrieves the existing legislations from the database, we are interested in the fields
-    that will tell us if our bill number and version already exists. This will let us avoid
-    trying to parse those.
-    """
-    existing_legis = (
-        session.query(
-            Legislation.chamber,
-            Legislation.number,
-            LegislationVersion.legislation_version,
-            Congress.session_number,
-        )
-        .join(
-            LegislationVersion,
-            Legislation.legislation_id == LegislationVersion.legislation_id,
-        )
-        .join(Congress, Legislation.congress_id == Congress.congress_id)
-        .all()
-    )
-    return [
-        {
-            "chamber": x[0],
-            "bill_number": x[1],
-            "bill_version": x[2],
-            "congress_session": x[3],
-        }
-        for x in existing_legis
-    ]
-
-
 def parse_bill(
     f: str, path: str, bill_obj: object, archive_obj: object
-) -> LegislationVersion:
+) -> Optional[int]:
     """
     Parses a single bill's XML content and stores it in the database.
 
     Steps:
     1. Parse the raw XML string into an lxml Element tree
-    2. Skip if this bill version was already ingested (idempotency check)
+    2. Skip if this bill version was already ingested completely (idempotency check)
     3. Extract the bill title from <dublinCore> metadata
     4. Extract the effective date from <form><action><action-date>
     5. Extract sponsor information via the congress.gov API
     6. Recursively traverse <legis-body> to store all content in LegislationContent
+
+    Returns the legislation_version_id if the bill was imported, otherwise None.
     """
     init_session()
     with LogContext(
@@ -401,9 +368,7 @@ def parse_bill(
             "bill_chamber": bill_obj["chamber"],
         }
     ):
-        new_bill_version = None
         start_time = time.time()
-        res = []
         session = Session()
         congress_id = get_congress_from_session_number(
             int(bill_obj["congress_session"]), session
@@ -412,7 +377,7 @@ def parse_bill(
             # Parse the raw XML string into an element tree
             root: Element = etree.fromstring(f)
             found = check_for_existing_legislation_version(bill_obj)
-            if found:
+            if found and is_import_complete(found, root, session):
                 logging.info(f"Skipping {archive_obj.get('file')}")
                 if found.effective_date is None:
                     logging.info("Missing effective date, re-parsing")
@@ -432,9 +397,8 @@ def parse_bill(
                                 logging.error("Unable to parse date")
                     session.commit()
                     session.flush()
-                return []
+                return None
 
-            
             try:
                 title = root.xpath("//dublinCore")[0][0].text
                 if ":" in title:
@@ -444,17 +408,25 @@ def parse_bill(
                 title = "Could not find"
 
             logging.info(title)
-            try:
-                new_bill, new_bill_version = find_or_create_bill(
-                    bill_obj, title, session
+            if found:
+                logging.warning("Previous import did not finish, importing again")
+                new_bill_version = session.get(
+                    LegislationVersion, found.legislation_version_id
                 )
-            except sqlalchemy.exc.IntegrityError as e:
-                logging.error("Caught IntegrityError, retrying")
-                session.rollback()
-                time.sleep(1)
-                new_bill, new_bill_version = find_or_create_bill(
-                    bill_obj, title, session
-                )
+                new_bill = session.get(Legislation, new_bill_version.legislation_id)
+                clear_incomplete_bill(new_bill_version, session)
+            else:
+                try:
+                    new_bill, new_bill_version = find_or_create_bill(
+                        bill_obj, title, session
+                    )
+                except sqlalchemy.exc.IntegrityError as e:
+                    logging.error("Caught IntegrityError, retrying")
+                    session.rollback()
+                    time.sleep(1)
+                    new_bill, new_bill_version = find_or_create_bill(
+                        bill_obj, title, session
+                    )
 
             session.commit()
 
@@ -475,30 +447,35 @@ def parse_bill(
             form_element = root.xpath("//form")
             if len(form_element) > 0:
                 form_element = form_element[0]
+            # Fetching the sponsors can roll back, which must not undo the above
+            session.commit()
             # extract_sponsors_from_form(form_element, new_bill.legislation_id, session)
-            extract_sponsors_from_api(
-                congress_id,
-                bill_obj,
-                new_bill.legislation_id,
-                session,
+            has_sponsor = (
+                session.query(LegislationSponsorship)
+                .filter(
+                    LegislationSponsorship.legislation_id == new_bill.legislation_id
+                )
+                .first()
             )
+            if not has_sponsor:
+                extract_sponsors_from_api(
+                    congress_id,
+                    bill_obj,
+                    new_bill.legislation_id,
+                    session,
+                )
+            session.commit()
             legis = root.xpath("//legis-body")
             if len(legis) > 0:
-                legis = legis[0]
+                recursive_bill_content(
+                    None,
+                    legis[0],
+                    0,
+                    new_bill_version.legislation_version_id,
+                    session,
+                )
             else:
-                logging.warning(f"Bill has {len(legis)} legis-bodies")
-                return
-            session.commit()
-            res = recursive_bill_content(
-                None,
-                legis,
-                0,
-                new_bill_version.legislation_version_id,
-                {},
-                path,
-                new_vers_id,
-                session=session,
-            )
+                logging.warning("Bill has no legis-body")
             new_bill_version.completed_at = datetime.datetime.now()
             session.commit()
             end_time = time.time()
@@ -506,20 +483,17 @@ def parse_bill(
                 "Finished parsing bill",
                 extra={"bill_parse_duration": end_time - start_time},
             )
+            return new_bill_version.legislation_version_id
         except Exception as e:
+            # completed_at is still empty, so the next run tries this bill again
             logging.error("Uncaught exception", exc_info=e)
+            session.rollback()
+            return None
         finally:
             try:
                 session.close()
             except:
                 pass
-        for r in res:
-            if "text_element" in r:
-                del r["text_element"]
-            if "next" in r:
-                del r["next"]
-
-        return new_bill_version, res
 
 
 def open_usc(title):
@@ -686,23 +660,22 @@ def parse_archives(
     chamber_filter: str = None,
     version_filter: str = None,
     number_filter: str = None,
-) -> List[dict]:
+) -> List[int]:
     """
     Opens a series of Zipfiles that is the dump of all bills.
-    It will parse each one and return a list of the parsed out objects
+    It will parse each one and return the legislation_version_ids of the bills it imported
 
     Args:
         path (str):Path to the zip file
 
     Returns:
-        List[dict]: List of the parsed objects
+        List[int]: legislation_version_ids of the newly imported bills
     """
     global BASE_VERSION
     session = Session()
     # Get latest release version for the base
     # TODO: Move these around to select the correct release point given the bill
     names: List[Dict[str, Any]] = []
-    rec = []
     open_archives = []
     arch_ind = 0
     for path in paths:
@@ -755,28 +728,9 @@ def parse_archives(
 
         return True
 
-    existing_legislation = retrieve_existing_legislations(session)
-    print("Existing legislation", len(existing_legislation))
-    legis_lookup: Dict[LegislationChamber, List[LegislationVersionEnum]] = defaultdict(
-        lambda: defaultdict(lambda: defaultdict(list))
-    )
-    for leg in existing_legislation:
-        legis_lookup[LegislationChamber(leg["chamber"])][leg["bill_number"]][
-            leg["congress_session"]
-        ].append(LegislationVersionEnum(leg["bill_version"]))
-
-    def filter_existing_legislation(x):
-        return True
-        if x["chamber"] in legis_lookup:
-            if (
-                LegislationVersionEnum(x["bill_version"])
-                in legis_lookup[x["chamber"]][x["bill_number"]][x["congress_session"]]
-            ):
-                return False
-        return True
-
-    # names = [x for x in names if filter_logic(x) and filter_existing_legislation(x)]
-    print("New legislation hmm", len(names))
+    # parse_bill skips the versions that were already imported completely
+    names = [x for x in names if filter_logic(x)]
+    print("Bills to check", len(names))
 
     frec = Parallel(n_jobs=THREADS, backend="loky", verbose=5)(
         delayed(parse_bill)(
@@ -790,11 +744,7 @@ def parse_archives(
         )
         for name in names
     )
-    for r in frec:
-        if r is not None:
-            rec.extend(r)
-
-    return rec
+    return [x for x in frec if x is not None]
 
 
 def run_archives():

@@ -9,7 +9,7 @@ jobs:
       - uses: getsentry/action-setup-venv@v2.1.1
         id: venv
         with:
-          python-version: 3.9
+          python-version: "3.13"
           cache-dependency-path: |
             requirements.txt
           install-cmd: cd backend && pip install -r requirements.txt && pip install -e .
