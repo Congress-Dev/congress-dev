@@ -64,7 +64,7 @@ SUB_OF_REGEX = re.compile(r"sub(?:section)?\s\((.)\)", re.IGNORECASE)
 # Congressional bill reference patterns for detecting citations in debate text
 # Matches: H.R. 1234, S. 567, H.J.Res. 12, S.Con.Res. 5, H.Res. 89, etc.
 BILL_REF_REGEX = re.compile(
-    r"(?P<prefix>"
+    r"(?<![A-Za-z.])(?P<prefix>"
     r"H\.?\s*R\.?"
     r"|S\.?\s*J\.?\s*Res\.?"
     r"|H\.?\s*J\.?\s*Res\.?"
