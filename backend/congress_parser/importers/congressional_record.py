@@ -55,8 +55,8 @@ from congress_parser.utils.cite_parser import extract_bill_references
 logger = logging.getLogger(__name__)
 
 PACKAGE_URL = "https://www.govinfo.gov/content/pkg/CREC-{date}.zip"
-# Kept low by default to go easy on govinfo
-WORKERS = int(os.environ.get("PARSE_THREADS", 4))
+# Days mostly wait on govinfo and the database
+WORKERS = int(os.environ.get("PARSE_THREADS", 8))
 
 
 def congress_for(day: date) -> int:
