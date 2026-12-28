@@ -6,18 +6,26 @@ separately along with an index naming its chamber and speakers. See crec_text.
 
 Usage:
     python -m congress_parser.importers.congressional_record
+    python -m congress_parser.importers.congressional_record --workers 8
     python -m congress_parser.importers.congressional_record \
         --start 2025-01-06 --end 2025-01-06 --replace
+
+Days are imported in parallel, one process and one transaction each. PARSE_THREADS
+or --workers sets how many; a run without --start fills in every missing day of
+the current Congress.
 """
 
 import argparse
 import io
 import logging
+import os
+import sys
 import zipfile
 from datetime import date, timedelta
-from typing import Optional
+from typing import List, Optional
 
 import requests
+from joblib import Parallel, delayed
 from sqlalchemy import func
 
 from congress_db.session import Session
@@ -47,6 +55,8 @@ from congress_parser.utils.cite_parser import extract_bill_references
 logger = logging.getLogger(__name__)
 
 PACKAGE_URL = "https://www.govinfo.gov/content/pkg/CREC-{date}.zip"
+# Days mostly wait on govinfo and the database
+WORKERS = int(os.environ.get("PARSE_THREADS", 8))
 
 
 def congress_for(day: date) -> int:
@@ -238,33 +248,62 @@ def import_daily_record(issue_date: date, session, replace: bool = False) -> boo
     return True
 
 
-def run_import(start_date: date = None, end_date: date = None, replace: bool = False):
-    """Run the Congressional Record import for a date range."""
-    db = Session()
+def import_day(issue_date: date, replace: bool = False) -> Optional[date]:
+    """
+    Imports one day with its own database session, so that it can run in its own
+    process. Returns the day if it failed.
+    """
+    # A worker process starts without the parent's logging setup
+    logging.basicConfig(level=logging.INFO)
+    session = Session()
+    try:
+        import_daily_record(issue_date, session, replace)
+    except Exception as e:
+        logger.error(f"Error importing {issue_date}: {e}", exc_info=True)
+        session.rollback()
+        return issue_date
+    finally:
+        Session.remove()
+    return None
 
+
+def run_import(
+    start_date: date = None,
+    end_date: date = None,
+    replace: bool = False,
+    workers: int = WORKERS,
+) -> List[date]:
+    """
+    Run the Congressional Record import for a date range and return the days
+    that failed.
+    """
+    # Not "the day after the newest one": days finish out of order, so a failed
+    # or interrupted run can leave gaps. Days already imported cost one query.
     if start_date is None:
-        latest = db.query(CRECIssue).order_by(CRECIssue.issue_date.desc()).first()
-        if latest:
-            start_date = latest.issue_date + timedelta(days=1)
-        else:
-            start_date = get_congress_start_date(congress_for(date.today()))
-
+        start_date = get_congress_start_date(congress_for(date.today()))
     if end_date is None:
         end_date = date.today()
 
-    logger.info(f"Importing Congressional Record from {start_date} to {end_date}")
+    logger.info(
+        f"Importing Congressional Record from {start_date} to {end_date} "
+        f"with {workers} workers"
+    )
 
     # Weekends included: the chambers do sometimes sit then
-    current = start_date
-    while current <= end_date:
-        try:
-            import_daily_record(current, db, replace)
-        except Exception as e:
-            logger.error(f"Error importing {current}: {e}", exc_info=True)
-            db.rollback()
-        current += timedelta(days=1)
+    days = [
+        start_date + timedelta(days=offset)
+        for offset in range((end_date - start_date).days + 1)
+    ]
+    results = Parallel(n_jobs=workers, backend="loky")(
+        delayed(import_day)(day, replace) for day in days
+    )
 
-    db.close()
+    failed = [day for day in results if day]
+    if failed:
+        logger.error(
+            f"{len(failed)} days failed: {', '.join(str(day) for day in failed)}"
+        )
+    return failed
 
 
 def main():
@@ -276,12 +315,21 @@ def main():
         action="store_true",
         help="import days again that are already there; needs --start",
     )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=WORKERS,
+        help="days to import at once, -1 for one per CPU (default: %(default)s)",
+    )
     args = parser.parse_args()
     if args.replace and not args.start:
         parser.error("--replace needs --start")
+    if args.workers == 0:
+        parser.error("--workers cannot be 0")
 
     logging.basicConfig(level=logging.INFO)
-    run_import(args.start, args.end, args.replace)
+    if run_import(args.start, args.end, args.replace, args.workers):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -5,9 +5,10 @@ Congressional Record import, on a cut down copy of govinfo's package format.
 import io
 import zipfile
 from datetime import date
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from congress_db.models import CRECGranule, CRECSection, CRECSpeech
+from congress_parser.importers import congressional_record
 from congress_parser.importers.congressional_record import (
     congress_for,
     import_package,
@@ -181,3 +182,39 @@ def test_import_package_builds_rows():
 def test_new_congress_starts_on_january_third():
     assert congress_for(date(2025, 1, 2)) == 118
     assert congress_for(date(2025, 1, 3)) == 119
+
+
+def test_every_day_runs_and_failures_are_reported():
+    seen = []
+
+    def fake_import(day, session, replace):
+        seen.append(day)
+        if day == date(2025, 1, 7):
+            raise ValueError("boom")
+
+    with patch.object(congressional_record, "Session") as sessions, patch.object(
+        congressional_record, "import_daily_record", fake_import
+    ):
+        failed = congressional_record.run_import(
+            date(2025, 1, 6), date(2025, 1, 8), workers=1
+        )
+
+    assert seen == [date(2025, 1, 6), date(2025, 1, 7), date(2025, 1, 8)]
+    assert failed == [date(2025, 1, 7)]
+    # Each day hands its connection back
+    assert sessions.remove.call_count == 3
+
+
+def test_run_without_a_start_fills_the_whole_congress():
+    seen = []
+    with patch.object(congressional_record, "Session"), patch.object(
+        congressional_record,
+        "import_daily_record",
+        lambda day, session, replace: seen.append(day),
+    ):
+        congressional_record.run_import(end_date=date.today(), workers=1)
+
+    assert seen[0] == congressional_record.get_congress_start_date(
+        congress_for(date.today())
+    )
+    assert seen[-1] == date.today()
