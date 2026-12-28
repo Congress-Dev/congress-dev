@@ -10,8 +10,8 @@
 # CONGRESS_API_KEY and DISCORD_WEBHOOK. Keep them out of this file, the repository is
 # public.
 #
-# backend/.sources needs the legislator files that the bioguide importer reads. They
-# aren't in the repository.
+# backend/.sources needs BioguideProfiles.zip, which can't be downloaded by a script. The
+# other legislator files there are updated before each run.
 
 ENV_FILE="$HOME/congress-import.env"
 IMAGE=congress_import
@@ -28,6 +28,7 @@ main() {
 
     echo "=== $(date -u) import started"
     git pull -q --ff-only || echo "Could not update, using $(git log -1 --format=%h)"
+    download_members
     docker build -q -t "$IMAGE" -f backend/.docker/Dockerfile backend || exit 1
 
     run bills
@@ -40,6 +41,21 @@ main() {
     run statuses
     run cleanup
     echo "=== $(date -u) import finished"
+}
+
+# Keeps the previous copy of a file that can't be downloaded
+download_members() {
+    local site=https://unitedstates.github.io/congress-legislators
+    local dir=backend/.sources
+    while read -r name file; do
+        curl -sf -m 120 -o "$dir/$file.new" "$site/$name" &&
+            mv "$dir/$file.new" "$dir/$file" ||
+            echo "Could not download $name, using the previous copy"
+    done <<END
+legislators-current.json legislators-current.json
+legislators-historical.json legislators-historical.json
+legislators-social-media.json legislators-social.json
+END
 }
 
 run() {
