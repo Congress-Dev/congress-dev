@@ -14,6 +14,7 @@ import {
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { useState } from 'react';
 import { api, type RouterOutputs } from '~/trpc/react';
+import { AdminNav } from './nav';
 
 type BillImport = RouterOutputs['admin']['billImports']['rows'][number];
 type Release = RouterOutputs['admin']['uscReleases'][number];
@@ -93,7 +94,7 @@ const promptColumns: GridColDef<PromptRun>[] = [
 		field: 'model',
 		headerName: 'Model',
 		width: 160,
-		valueGetter: (_, row) => row.prompt?.model ?? '—',
+		valueGetter: (_, row) => row.model ?? row.prompt?.model ?? '—',
 	},
 	{
 		field: 'bill',
@@ -233,6 +234,7 @@ export function Status() {
 
 	return (
 		<Container maxWidth='xl' sx={{ py: 3 }}>
+			<AdminNav />
 			<Typography gutterBottom variant='h4'>
 				Platform status
 			</Typography>

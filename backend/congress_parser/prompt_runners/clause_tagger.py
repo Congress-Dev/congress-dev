@@ -11,11 +11,12 @@ import jsonschema
 from collections import defaultdict
 
 from datetime import datetime
+from congress_parser.prompt_runners.llm import ModelUnavailable, Task, run_query
 from congress_parser.prompt_runners.utils import (
+    discard_batch,
     get_existing_batch_or_content,
     get_legis_by_parent_and_id,
     print_clause,
-    run_query,
 )
 
 """
@@ -44,21 +45,22 @@ def normalize_tags(tags: List[str]) -> List[str]:
     )
 
 
-def clause_tagger(legis_version_id: int, prompt_id: int):
+def clause_tagger(legis_version_id: int, task: Task):
     with LogContext(
         {"legislation_version": {"legislation_version_id": legis_version_id}}
     ):
         session = Session()
         existing_prompt_batch, prompt, legis_content = get_existing_batch_or_content(
-            legis_version_id, prompt_id, session
+            legis_version_id, task.prompt_id, session
         )
         if existing_prompt_batch:
             return
         legis_by_parent, legis_by_id = get_legis_by_parent_and_id(legis_content)
 
-        prompt_text = prompt.prompt
+        prompt_text = task.prompt
         prompt_batch = PromptBatch(
-            prompt_id=prompt_id,
+            prompt_id=task.prompt_id,
+            model=task.model.full_name,
             legislation_version_id=legis_version_id,
             attempted=0,
             successful=0,
@@ -81,7 +83,9 @@ def clause_tagger(legis_version_id: int, prompt_id: int):
                         legis_by_id, legis_by_parent, lc.legislation_content_id
                     )
                     query = prompt_text.format(clause=clause)
-                    response = run_query(query, prompt.model or "ollama/qwen2.5:32b")
+                    response = run_query(
+                        query, task, prompt_batch_id=prompt_batch.prompt_batch_id
+                    )
                     resp_dict = json.loads(response.choices[0].message.content)
                     jsonschema.validate(resp_dict, SCHEMA)
                     tags = normalize_tags(resp_dict["tags"])
@@ -94,6 +98,9 @@ def clause_tagger(legis_version_id: int, prompt_id: int):
                     session.add(tag_obj)
                     logging.debug(f"Tagged {lc.legislation_content_id} with {tags}")
                     prompt_batch.successful += 1
+                except ModelUnavailable:
+                    discard_batch(session, prompt_batch.prompt_batch_id)
+                    raise
                 except Exception as e:
                     prompt_batch.failed += 1
                     logging.exception("Failed to tag clause")

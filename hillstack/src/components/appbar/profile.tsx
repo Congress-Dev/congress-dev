@@ -27,7 +27,7 @@ export function Profile() {
 		session?.user && 'role' in session.user && session.user.role === 'admin'
 			? [
 					{
-						title: 'Platform status',
+						title: 'Admin',
 						action: () => router.push('/admin'),
 						icon: AdminPanelSettingsIcon,
 					},

@@ -2,6 +2,7 @@ from typing import Dict, List
 
 from congress_fastapi.models.legislation.diff import BillDiffMetadataList
 from congress_db.models import UserIdent
+from congress_parser.prompt_runners.llm import ModelUnavailable, TaskUnavailable
 from congress_parser.prompt_runners.utils import get_legis_by_parent_and_id, print_clause
 from congress_fastapi.handlers.user import get_llm_query_result, insert_llm_query_result
 from congress_fastapi.models.legislation.content import LegislationContent
@@ -229,9 +230,15 @@ async def post_legislation_version_llm(
             ]
         ),
     )
-    response = await run_talk_to_bill_prompt(
-        query_request.query, content, metadata_context
-    )
+    try:
+        response = await run_talk_to_bill_prompt(
+            query_request.query, content, metadata_context
+        )
+    except (TaskUnavailable, ModelUnavailable):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Questions about bills are not available right now",
+        )
     await insert_llm_query_result(
         legislation_version_id, query_request.query, response.response, user.user_id
     )

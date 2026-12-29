@@ -8,7 +8,11 @@ import jsonschema
 from typing import List
 from congress_db.models import Appropriation, PromptBatch
 from congress_db.session import Session
-from congress_parser.prompt_runners.utils import get_existing_batch_or_content, run_query
+from congress_parser.prompt_runners.llm import ModelUnavailable, Task, run_query
+from congress_parser.prompt_runners.utils import (
+    discard_batch,
+    get_existing_batch_or_content,
+)
 from datetime import datetime
 
 SCHEMA = {
@@ -36,7 +40,7 @@ def convert_to_int(dollar_str: str) -> int:
 
 
 def appropriation_finder(
-    legislation_version_id: int, prompt_id: int
+    legislation_version_id: int, task: Task
 ) -> List[Appropriation]:
     with LogContext(
         {"legislation_version": {"legislation_version_id": legislation_version_id}}
@@ -44,14 +48,15 @@ def appropriation_finder(
         with Session() as session:
             existing_prompt_batch, prompt, legis_content = (
                 get_existing_batch_or_content(
-                    legislation_version_id, prompt_id, session
+                    legislation_version_id, task.prompt_id, session
                 )
             )
             if existing_prompt_batch:
                 return
-            prompt_text = prompt.prompt
+            prompt_text = task.prompt
             prompt_batch = PromptBatch(
-                prompt_id=prompt_id,
+                prompt_id=task.prompt_id,
+                model=task.model.full_name,
                 legislation_version_id=legislation_version_id,
                 attempted=0,
                 successful=0,
@@ -72,8 +77,8 @@ def appropriation_finder(
                 ):
                     if content.content_str and "$" in content.content_str:
                         prompt_batch.attempted += 1
-                        if len(content.content_str) > 2700:
-                            # Too big for qwen
+                        if task.fallback and len(content.content_str) > 2700:
+                            # Too long for the first model
                             try_better_model.append(content)
                             continue
                     else:
@@ -83,11 +88,16 @@ def appropriation_finder(
                         continue
                     query = prompt_text.format(clause=content.content_str)
                     try:
-                        response = run_query(query, model=prompt.model or "ollama/qwen2.5:32b")
+                        response = run_query(
+                            query, task, prompt_batch_id=prompt_batch.prompt_batch_id
+                        )
                         obj = json.loads(
                             response.json()["choices"][0]["message"]["content"]
                         )
                         jsonschema.validate(obj, SCHEMA)
+                    except ModelUnavailable:
+                        discard_batch(session, prompt_batch.prompt_batch_id)
+                        raise
                     except:
                         prompt_batch.failed += 1
                         continue
@@ -129,7 +139,7 @@ def appropriation_finder(
                         if len(obj.get("appropriations", [])) > 0:
                             for approp in obj.get("appropriations", []):
                                 recursive_load(approp, None)
-                        else:
+                        elif task.fallback:
                             # Didn't find anything, put this into another list
                             try_better_model.append(content)
                         prompt_batch.successful += 1
@@ -148,11 +158,19 @@ def appropriation_finder(
                 ):
                     query = prompt_text.format(clause=content.content_str)
                     try:
-                        response = run_query(query, model="ollama/nemotron:latest")
+                        response = run_query(
+                            query,
+                            task,
+                            model=task.fallback,
+                            prompt_batch_id=prompt_batch.prompt_batch_id,
+                        )
                         obj = json.loads(
                             response.json()["choices"][0]["message"]["content"]
                         )
                         jsonschema.validate(obj, SCHEMA)
+                    except ModelUnavailable:
+                        discard_batch(session, prompt_batch.prompt_batch_id)
+                        raise
                     except:
                         prompt_batch.failed += 1
                         continue

@@ -191,7 +191,7 @@ Key modules:
 - `actions/`: Legislative action parsing and application
 - `appropriations/`: Federal spending analysis
 - `bioguide/`: Legislator biographical data
-- `prompt_runners/`: LLM-based analysis integration
+- `prompt_runners/`: LLM-based analysis. `llm.py` runs every call and records its tokens; tasks, prompts, models and provider keys are set at `/admin/ai` in hillstack and stored in the `prompts` schema. Never return or log `llm_provider.api_key`
 - `run_through.py`: Main orchestration
 - `compare.py`: Diff computation
 

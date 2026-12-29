@@ -1,14 +1,8 @@
-import { notFound } from 'next/navigation';
-import { auth } from '~/server/auth';
+import { requireAdminPage } from '~/server/auth/admin';
 import { Status } from './status';
 
 export default async function AdminPage() {
-	const session = await auth();
-
-	// The data is guarded by adminProcedure; this keeps the page itself hidden
-	if (session?.user?.role !== 'admin') {
-		notFound();
-	}
+	await requireAdminPage();
 
 	return <Status />;
 }

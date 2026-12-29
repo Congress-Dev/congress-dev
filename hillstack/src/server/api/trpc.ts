@@ -31,7 +31,8 @@ export const createTRPCContext = async (opts: { headers: Headers }) => {
 
 	return {
 		db,
-		session,
+		// A blocked account is treated as signed out
+		session: session?.user?.blocked ? null : session,
 		...opts,
 	};
 };

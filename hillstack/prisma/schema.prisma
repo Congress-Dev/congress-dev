@@ -36,6 +36,74 @@ model appropriation {
   @@schema("appropriations")
 }
 
+model llm_provider {
+  provider   String    @id @db.VarChar
+  /// Never select this, see adminAi.providers
+  api_key    String?   @db.VarChar
+  base_url   String?   @db.VarChar
+  updated_at DateTime? @default(now()) @db.Timestamptz(6)
+  updated_by String?   @db.VarChar
+
+  @@schema("prompts")
+}
+
+model llm_model {
+  llm_model_id  Int        @id @default(autoincrement())
+  provider      String     @db.VarChar
+  name          String     @db.VarChar
+  enabled       Boolean    @default(true)
+  input_price   Float?
+  output_price  Float?
+  created_at    DateTime?  @default(now()) @db.Timestamptz(6)
+  task          llm_task[] @relation("task_model")
+  fallback_task llm_task[] @relation("task_fallback")
+
+  @@unique([provider, name], map: "uq_llm_model_provider_name")
+  @@schema("prompts")
+}
+
+model llm_task {
+  key               String     @id @db.VarChar
+  title             String     @db.VarChar
+  description       String?    @db.VarChar
+  enabled           Boolean    @default(false)
+  prompt_parts      Json
+  prompt_id         Int?
+  llm_model_id      Int?
+  has_fallback      Boolean    @default(false)
+  fallback_model_id Int?
+  updated_at        DateTime?  @default(now()) @db.Timestamptz(6)
+  updated_by        String?    @db.VarChar
+  prompt            prompt?    @relation("active_prompt", fields: [prompt_id], references: [prompt_id], onDelete: NoAction, onUpdate: NoAction)
+  model             llm_model? @relation("task_model", fields: [llm_model_id], references: [llm_model_id], onDelete: NoAction, onUpdate: NoAction)
+  fallback_model    llm_model? @relation("task_fallback", fields: [fallback_model_id], references: [llm_model_id], onDelete: NoAction, onUpdate: NoAction)
+  prompts           prompt[]   @relation("task_prompts")
+
+  @@schema("prompts")
+}
+
+model llm_usage {
+  llm_usage_id    BigInt        @id @default(autoincrement())
+  created_at      DateTime      @default(now()) @db.Timestamptz(6)
+  task_key        String        @db.VarChar
+  provider        String        @db.VarChar
+  model           String        @db.VarChar
+  prompt_id       Int?
+  prompt_batch_id Int?
+  input_tokens    Int           @default(0)
+  output_tokens   Int           @default(0)
+  cost            Float?
+  duration_ms     Int
+  error           String?       @db.VarChar
+  prompt          prompt?       @relation(fields: [prompt_id], references: [prompt_id], onUpdate: NoAction)
+  prompt_batch    prompt_batch? @relation(fields: [prompt_batch_id], references: [prompt_batch_id], onUpdate: NoAction)
+
+  @@index([created_at], map: "ix_prompts_llm_usage_created_at")
+  @@index([prompt_id], map: "ix_prompts_llm_usage_prompt_id")
+  @@index([prompt_batch_id], map: "ix_prompts_llm_usage_prompt_batch_id")
+  @@schema("prompts")
+}
+
 model prompt {
   prompt_id    Int            @id @default(autoincrement())
   version      String         @db.VarChar
@@ -43,8 +111,15 @@ model prompt {
   description  String?        @db.VarChar
   prompt       String         @db.VarChar
   model        String         @db.VarChar
+  task_key     String?        @db.VarChar
+  created_at   DateTime?      @default(now()) @db.Timestamptz(6)
+  created_by   String?        @db.VarChar
+  task         llm_task?      @relation("task_prompts", fields: [task_key], references: [key], onDelete: NoAction, onUpdate: NoAction)
+  active_for   llm_task[]     @relation("active_prompt")
   prompt_batch prompt_batch[]
+  llm_usage    llm_usage[]
 
+  @@unique([task_key, version], map: "uq_prompt_task_key_version")
   @@schema("prompts")
 }
 
@@ -58,6 +133,7 @@ model prompt_batch {
   successful                  Int
   failed                      Int
   skipped                     Int
+  model                       String?                       @db.VarChar
   appropriation               appropriation[]
   legislation_version         legislation_version?          @relation(fields: [legislation_version_id], references: [legislation_version_id], onDelete: Cascade, onUpdate: NoAction)
   prompt                      prompt?                       @relation(fields: [prompt_id], references: [prompt_id], onDelete: Cascade, onUpdate: NoAction)
@@ -65,6 +141,7 @@ model prompt_batch {
   legislation_content_tag     legislation_content_tag[]
   legislation_version_tag     legislation_version_tag[]
   crec_summary                crec_summary[]
+  llm_usage                   llm_usage[]
 
   @@index([legislation_version_id], map: "ix_prompts_prompt_batch_legislation_version_id")
   @@index([prompt_id], map: "ix_prompts_prompt_batch_prompt_id")
@@ -739,6 +816,14 @@ model user {
   updatedAt     DateTime? @default(now()) @map("updated_at") @db.Timestamptz(6)
   account       account[]
   session       session[]
+
+  @@schema("authentication")
+}
+
+model user_block {
+  email      String    @id @db.VarChar
+  created_at DateTime? @default(now()) @db.Timestamptz(6)
+  created_by String    @db.VarChar
 
   @@schema("authentication")
 }
