@@ -17,11 +17,7 @@ export interface USCodeLocation {
 	occurrence: number;
 }
 
-export function getUSCodePath(
-	release: string,
-	ident?: string | null,
-	occurrence = 1,
-): string {
+function getIdentPath(ident?: string | null, occurrence = 1): string {
 	const path = ident?.startsWith(IDENT_PREFIX)
 		? ident
 				.slice(IDENT_PREFIX.length)
@@ -29,22 +25,50 @@ export function getUSCodePath(
 				.map((part) => `/${encodeURIComponent(part)}`)
 				.join('')
 		: '';
-	return `${BASE_PATH}/${release}${path}${path && occurrence > 1 ? `~${occurrence}` : ''}`;
+	return path && occurrence > 1 ? `${path}~${occurrence}` : path;
+}
+
+export function getUSCodePath(
+	release: string,
+	ident?: string | null,
+	occurrence = 1,
+): string {
+	return `${BASE_PATH}/${release}${getIdentPath(ident, occurrence)}`;
+}
+
+/** Without releases, the page compares the two newest ones */
+export function getUSCodeComparePath(
+	releases: { from?: string; to?: string },
+	ident?: string | null,
+	occurrence = 1,
+): string {
+	const query = new URLSearchParams();
+	if (releases.from) query.set('from', releases.from);
+	if (releases.to) query.set('to', releases.to);
+	const path = `${BASE_PATH}/compare${getIdentPath(ident, occurrence)}`;
+	return query.size ? `${path}?${query}` : path;
 }
 
 /** Reads the path parameter of the viewer, which Next.js leaves encoded */
 export function parseUSCodePath(path: string[] = []): USCodeLocation {
-	const [release = LATEST, ...parts] = path.map((part) => {
-		try {
-			return decodeURIComponent(part);
-		} catch {
-			return part;
-		}
-	});
+	const [release = LATEST, ...parts] = path;
+	return { release: decodePart(release), ...parseIdentPath(parts) };
+}
+
+function decodePart(part: string): string {
+	try {
+		return decodeURIComponent(part);
+	} catch {
+		return part;
+	}
+}
+
+export function parseIdentPath(
+	parts: string[] = [],
+): Omit<USCodeLocation, 'release'> {
 	const [, ident = '', occurrence] =
-		/^(.*?)(?:~(\d{1,4}))?$/.exec(parts.join('/')) ?? [];
+		/^(.*?)(?:~(\d{1,4}))?$/.exec(parts.map(decodePart).join('/')) ?? [];
 	return {
-		release,
 		ident: ident ? `${IDENT_PREFIX}${ident}` : null,
 		occurrence: Math.max(1, Number(occurrence ?? 1)),
 	};
