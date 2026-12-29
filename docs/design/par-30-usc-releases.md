@@ -3,7 +3,8 @@
 Linear: [PAR-30](https://linear.app/mustyoshi/issue/PAR-30)
 
 Status: steps 1 to 3 of section 4 are built, and so is a US Code viewer in hillstack
-(`/congress/uscode`). The comparison pages and the import on the server are not. Measurements are from 2026-12-29, using real archives
+(`/congress/uscode`) and step 4, the comparison pages. The import on the server is not.
+Measurements are from 2026-12-29, using real archives
 from uscode.house.gov and a throwaway Postgres 16 database.
 
 ## Summary
@@ -147,19 +148,21 @@ A full outer join of two releases' sections on identifier and occurrence, keepin
 hashes differ. With 28 simulated releases of 61,000 sections, it took 38 ms. So any pair
 is as cheap as a consecutive one.
 
-What a prototype found in real archives:
+What it finds in real archives:
 
 | | Added | Removed | Text changed | Only notes or credits changed |
 |---|---|---|---|---|
-| 119-154 to 119-162not155 | 3 | 0 | 11 | 19 |
-| 119-73 to 119-162not155 | 84 | 19 | 308 | 507 |
+| 119-154 to 119-162not155 | 3 | 0 | 11 | 18 |
+| 119-73 to 119-162not155 | 84 | 19 | 281 | 528 |
 
-In hillstack, with a new tRPC router:
+In hillstack, with the `uscode` tRPC router:
 
 - `/congress/uscode/compare?from=&to=`: two release pickers, defaulting to the newest and the
   one before it, and the changed sections grouped by title.
 - Opening a section lines up both versions by identifier and highlights the changed words.
-- Sections where only notes changed are listed separately, and can be opened as well.
+- Sections where only notes changed are hidden until asked for, and can be opened as well.
+- Only releases with the same `parser_version` can be compared. The one from the old importer
+  has none, so it isn't offered.
 - The US Code viewer replaces the one of PR #176. It uses identifiers in its addresses,
   because section numbers aren't unique in the appendices.
 

@@ -9,10 +9,12 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ReleasePicker, USCodeContent, USCodeNotes } from '~/components/uscode';
+import type { RouterOutputs } from '~/trpc/react';
 import { api } from '~/trpc/server';
 import {
 	formatUSCodeHeading,
 	getTitleIdent,
+	getUSCodeComparePath,
 	getUSCodePath,
 	LATEST,
 	parseUSCodePath,
@@ -76,15 +78,14 @@ async function TitleList({ release }: { release: string }) {
 }
 
 async function Entry({
+	entry,
 	release,
 	ident,
-	occurrence,
 }: {
+	entry: RouterOutputs['uscode']['entry'];
 	release: string;
 	ident: string;
-	occurrence: number;
 }) {
-	const entry = await api.uscode.entry({ release, ident, occurrence });
 	if (!entry?.found) {
 		return (
 			<Alert severity='info'>
@@ -170,6 +171,11 @@ export default async function USCodePage({ params }: PageProps) {
 			? releases[0]
 			: releases.find((item) => item.slug === release);
 	if (!current) notFound();
+	const entry = ident
+		? await api.uscode.entry({ release, ident, occurrence })
+		: null;
+	const isSection =
+		!!entry?.found && entry.section?.content_type === 'section';
 
 	return (
 		<>
@@ -189,19 +195,41 @@ export default async function USCodePage({ params }: PageProps) {
 				>
 					United States Code
 				</Typography>
-				<ReleasePicker
-					ident={ident}
-					occurrence={occurrence}
-					releases={releases}
-					value={current.slug}
-				/>
+				<Box
+					sx={{
+						display: 'flex',
+						flexWrap: 'wrap',
+						gap: 2,
+						alignItems: 'center',
+					}}
+				>
+					{current.parser_version !== null && (
+						<MuiLink
+							component={Link}
+							href={getUSCodeComparePath(
+								{ to: current.slug },
+								isSection ? ident : null,
+								occurrence,
+							)}
+							prefetch={false}
+							underline='hover'
+							variant='body2'
+						>
+							{isSection
+								? 'Compare this section'
+								: 'Compare releases'}
+						</MuiLink>
+					)}
+					<ReleasePicker
+						ident={ident}
+						occurrence={occurrence}
+						releases={releases}
+						value={current.slug}
+					/>
+				</Box>
 			</Box>
 			{ident ? (
-				<Entry
-					ident={ident}
-					occurrence={occurrence}
-					release={release}
-				/>
+				<Entry entry={entry} ident={ident} release={release} />
 			) : (
 				<TitleList release={release} />
 			)}
