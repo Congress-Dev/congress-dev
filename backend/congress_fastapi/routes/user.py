@@ -54,8 +54,12 @@ from congress_fastapi.models.user import (
 router = APIRouter(tags=["User"])
 
 
-async def user_from_cookie(authentication: Optional[str] = Cookie()) -> Optional[UserIdent]:
-    return await handle_get_user(authentication)
+async def user_from_cookie(authentication: Optional[str] = Cookie(None)) -> Optional[UserIdent]:
+    try:
+        return await handle_get_user(authentication)
+    except InvalidTokenException:
+        # No cookie. The routes answer with 403 when there is no user
+        return None
 
 
 @router.get("/user")

@@ -21,29 +21,16 @@ from congress_db.models import (
     PromptBatch,
 )
 from congress_db.session import Session
-from congress_parser.prompt_runners.utils import run_query
+from congress_parser.prompt_runners.llm import (
+    ModelUnavailable,
+    Task,
+    get_task,
+    run_query,
+)
 
 logger = logging.getLogger(__name__)
 
-GRANULE_SUMMARY_PROMPT = """Summarize the following Congressional debate transcript.
-Identify:
-- The key topics discussed
-- Which legislators spoke and their positions
-- Any bills or legislation referenced
-- Key arguments made for and against
-
-Keep the summary to 2-3 concise paragraphs. Output JSON with a "summary" key.
-
-TRANSCRIPT:
-{transcript}"""
-
-DAILY_SUMMARY_PROMPT = """Summarize the following Congressional Record summaries for a single day.
-These are summaries of individual debates and proceedings from the {chamber}.
-
-Provide a cohesive overview of the day's activities in 2-3 paragraphs. Output JSON with a "summary" key.
-
-SUMMARIES:
-{summaries}"""
+TASK_KEY = "record_summarizer"
 
 
 def build_transcript(speeches: List[CRECSpeech]) -> str:
@@ -55,7 +42,7 @@ def build_transcript(speeches: List[CRECSpeech]) -> str:
     return "\n\n".join(lines)
 
 
-def summarize_granule(granule_id: int, model: str = "ollama/gemma2:27b") -> str:
+def summarize_granule(granule_id: int, task: Task, prompt_batch_id: int) -> str:
     """Generate a summary for a single granule (debate segment)."""
     with Session() as session:
         speeches = (
@@ -77,19 +64,20 @@ def summarize_granule(granule_id: int, model: str = "ollama/gemma2:27b") -> str:
         if len(transcript) > 50000:
             transcript = transcript[:50000] + "\n\n[TRUNCATED]"
 
-        prompt = GRANULE_SUMMARY_PROMPT.format(transcript=transcript)
+        prompt = task.prompt_parts[0].format(transcript=transcript)
 
         try:
             response = run_query(
                 prompt,
-                model=model,
+                task,
+                prompt_batch_id=prompt_batch_id,
                 num_ctx=32768,
-                json=True,
-                max_tokens=2000,
             )
             content = response.choices[0].message.content
             parsed = json.loads(content)
             return parsed.get("summary", content)
+        except ModelUnavailable:
+            raise
         except Exception as e:
             logger.error(f"Failed to summarize granule {granule_id}: {e}")
             return None
@@ -97,7 +85,7 @@ def summarize_granule(granule_id: int, model: str = "ollama/gemma2:27b") -> str:
 
 def summarize_daily_chamber(
     issue_id: int, chamber: str, granule_summaries: List[str],
-    model: str = "ollama/gemma2:27b",
+    task: Task, prompt_batch_id: int,
 ) -> str:
     """Generate a daily chamber-level summary from granule summaries."""
     if not granule_summaries:
@@ -108,7 +96,7 @@ def summarize_daily_chamber(
     if len(combined) > 30000:
         combined = combined[:30000] + "\n\n[TRUNCATED]"
 
-    prompt = DAILY_SUMMARY_PROMPT.format(
+    prompt = task.prompt_parts[1].format(
         chamber=chamber,
         summaries=combined,
     )
@@ -116,23 +104,25 @@ def summarize_daily_chamber(
     try:
         response = run_query(
             prompt,
-            model=model,
+            task,
+            prompt_batch_id=prompt_batch_id,
             num_ctx=32768,
-            json=True,
-            max_tokens=2000,
         )
         content = response.choices[0].message.content
         parsed = json.loads(content)
         return parsed.get("summary", content)
+    except ModelUnavailable:
+        raise
     except Exception as e:
         logger.error(f"Failed to summarize daily {chamber} for issue {issue_id}: {e}")
         return None
 
 
-def run_crec_summarizer(prompt_id: int = None, model: str = "ollama/gemma2:27b"):
+def run_crec_summarizer():
     """
     Summarize all unsummarized Congressional Record granules and daily issues.
     """
+    task = get_task(TASK_KEY)
     with Session() as session:
         # Find granules without summaries
         summarized_granule_ids = (
@@ -156,7 +146,8 @@ def run_crec_summarizer(prompt_id: int = None, model: str = "ollama/gemma2:27b")
         logger.info(f"Found {len(unsummarized_granules)} unsummarized granules")
 
         prompt_batch = PromptBatch(
-            prompt_id=prompt_id,
+            prompt_id=task.prompt_id,
+            model=task.model.full_name,
             legislation_version_id=None,
             attempted=0,
             successful=0,
@@ -170,7 +161,9 @@ def run_crec_summarizer(prompt_id: int = None, model: str = "ollama/gemma2:27b")
         for granule in unsummarized_granules:
             prompt_batch.attempted += 1
 
-            summary_text = summarize_granule(granule.crec_granule_id, model=model)
+            summary_text = summarize_granule(
+                granule.crec_granule_id, task, prompt_batch.prompt_batch_id
+            )
             if summary_text:
                 summary = CRECSummary(
                     crec_granule_id=granule.crec_granule_id,
@@ -228,7 +221,8 @@ def run_crec_summarizer(prompt_id: int = None, model: str = "ollama/gemma2:27b")
             for chamber, summaries in granule_summaries_by_chamber.items():
                 prompt_batch.attempted += 1
                 daily_text = summarize_daily_chamber(
-                    issue.crec_issue_id, chamber, summaries, model=model,
+                    issue.crec_issue_id, chamber, summaries,
+                    task, prompt_batch.prompt_batch_id,
                 )
                 if daily_text:
                     daily_summary = CRECSummary(

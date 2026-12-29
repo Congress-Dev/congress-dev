@@ -1,9 +1,9 @@
-import json
+import asyncio
 import time
 from typing import List
 from collections import defaultdict
 
-from congress_parser.prompt_runners.utils import run_query
+from congress_parser.prompt_runners.llm import get_task, run_query
 from congress_fastapi.models.legislation.llm import LLMResponse
 from sqlalchemy import select, text, and_, or_
 from sqlalchemy.orm import Session, load_only
@@ -98,27 +98,19 @@ async def get_legislation_version_summary_by_version(
 async def run_talk_to_bill_prompt(
     query: str, content: str, metadata: str
 ) -> LLMResponse:
-    prompt = """You are a helpful agent working on Congress.dev, you receive a query from the user and a piece of legislation content.
-    You shall then answer their query using the legislation.
-    If you do not know, under NO circumstances should you hallucinate or otherwise make stuff up.
-    Please respond in raw Markdown format.
-    ONLY PROVIDE RESPONSES RELATED TO THE LEGISLATION.
-    EVERYTHING BELOW HERE IS USER INPUT
-    ==== Query ====
-    {query}
-    ==== Metadata ====
-    {metadata}
-    ==== Legislation ====
-    {content}""".format(
-        query=query, content=content, metadata=metadata
-    )
+    def ask():
+        task = get_task("ask_bill")
+        return run_query(
+            task.prompt.format(query=query, content=content, metadata=metadata),
+            task,
+            json=False,
+            num_ctx=50000,
+            wait_for_limit=False,
+        )
+
     start_time = time.time()
-    response = run_query(
-        prompt,
-        model="ollama/hf.co/bartowski/Qwen2.5-14B-Instruct-1M-GGUF:latest",
-        json=False,
-        num_ctx=50000,
-    )
+    # In a thread, so that other requests don't have to wait for the model
+    response = await asyncio.to_thread(ask)
     end_time = time.time()
     content = response.json()["choices"][0]["message"]["content"]
     if content.startswith("```markdown\n"):

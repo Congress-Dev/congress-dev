@@ -8,11 +8,12 @@ import jsonschema
 from typing import List
 from congress_db.models import LegislationContentSummary
 from congress_db.session import Session
+from congress_parser.prompt_runners.llm import ModelUnavailable, Task, run_query
 from congress_parser.prompt_runners.utils import (
+    discard_batch,
     get_existing_batch_or_content,
     get_legis_by_parent_and_id,
     print_clause,
-    run_query,
 )
 from datetime import datetime
 
@@ -28,7 +29,7 @@ SCHEMA = {
 
 
 def section_summarizer(
-    legislation_version_id: int, prompt_id: int
+    legislation_version_id: int, task: Task
 ) -> List[LegislationContentSummary]:
     with LogContext(
         {"legislation_version": {"legislation_version_id": legislation_version_id}}
@@ -36,18 +37,16 @@ def section_summarizer(
         with Session() as session:
             existing_prompt_batch, prompt, legis_content = (
                 get_existing_batch_or_content(
-                    legislation_version_id, prompt_id, session
+                    legislation_version_id, task.prompt_id, session
                 )
             )
             if existing_prompt_batch:
                 return
-            # Split them apart then strip them
-            section_prompt, summary_prompt = prompt.prompt.split("=====", 1)
-            section_prompt = section_prompt.strip()
-            summary_prompt = summary_prompt.strip()
+            section_prompt, summary_prompt = task.prompt_parts
 
             prompt_batch = PromptBatch(
-                prompt_id=prompt_id,
+                prompt_id=task.prompt_id,
+                model=task.model.full_name,
                 legislation_version_id=legislation_version_id,
                 attempted=0,
                 successful=0,
@@ -93,7 +92,11 @@ def section_summarizer(
                         )
                         query = section_prompt.format(section=section_text)
                         try:
-                            response = run_query(query, model=prompt.model or "ollama/gemma2:27b")
+                            response = run_query(
+                                query,
+                                task,
+                                prompt_batch_id=prompt_batch.prompt_batch_id,
+                            )
                             obj = json.loads(
                                 response.json()["choices"][0]["message"]["content"]
                             )
@@ -107,6 +110,9 @@ def section_summarizer(
                             session.add(summary_lc)
                             prompt_batch.successful += 1
                             summaries.append(summary)
+                        except ModelUnavailable:
+                            discard_batch(session, prompt_batch.prompt_batch_id)
+                            raise
                         except Exception as e:
                             print(e)
                             prompt_batch.failed += 1
@@ -116,7 +122,9 @@ def section_summarizer(
             logging.debug(f"Summarizing all sections for {legislation_version_id}")
             try:
                 query = summary_prompt.format(summaries="\n".join(x for x in summaries))
-                resp = run_query(query, model="ollama/gemma2:27b")
+                resp = run_query(
+                    query, task, prompt_batch_id=prompt_batch.prompt_batch_id
+                )
                 result = json.loads(resp.choices[0].message.content)
                 jsonschema.validate(result, SCHEMA)
                 summary_lc = LegislationContentSummary(
@@ -126,6 +134,9 @@ def section_summarizer(
                 )
                 session.add(summary_lc)
                 prompt_batch.successful += 1
+            except ModelUnavailable:
+                discard_batch(session, prompt_batch.prompt_batch_id)
+                raise
             except:
                 prompt_batch.failed += 1
             prompt_batch.completed_at = datetime.now()

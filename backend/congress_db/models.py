@@ -4,6 +4,7 @@ from sqlalchemy import (
     Boolean,
     Column,
     Enum,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -428,19 +429,93 @@ class Version(Base):
         return {k: v for (k, v) in boi.items() if v is not None}
 
 
+class LLMProvider(PromptsBase):
+    """
+    How to reach a provider of models, as set on the admin pages. The key is only read to
+    make calls: never log it, and never return it from an API.
+    """
+
+    __tablename__ = "llm_provider"
+    __table_args__ = {"schema": "prompts"}
+    provider = Column(String, primary_key=True)
+    api_key = Column(String, nullable=True)
+    base_url = Column(String, nullable=True)
+    updated_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_by = Column(String, nullable=True)
+
+
+class LLMModel(PromptsBase):
+    """
+    A model that tasks can use
+    """
+
+    __tablename__ = "llm_model"
+    __table_args__ = (
+        UniqueConstraint("provider", "name", name="uq_llm_model_provider_name"),
+        sa.CheckConstraint(
+            "provider IN ('ollama', 'gemini')", name="llm_model_provider_check"
+        ),
+        {"schema": "prompts"},
+    )
+    llm_model_id = Column(Integer, primary_key=True)
+    provider = Column(String, nullable=False)
+    name = Column(String, nullable=False)  # As the provider calls it
+    enabled = Column(Boolean, nullable=False, server_default=sa.true())
+    # US dollars per million tokens, empty for models that cost nothing per token
+    input_price = Column(Float, nullable=True)
+    output_price = Column(Float, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
 class Prompt(PromptsBase):
     """
-    Table for holding the prompts
+    Table for holding the prompts. A prompt that was used is never changed, editing one
+    adds a new version, so results keep pointing at the text that made them.
     """
 
     __tablename__ = "prompt"
-    __table_args__ = {"schema": "prompts"}
+    __table_args__ = (
+        UniqueConstraint("task_key", "version", name="uq_prompt_task_key_version"),
+        {"schema": "prompts"},
+    )
     prompt_id = Column(Integer, primary_key=True)
     version = Column(String, nullable=False)
     title = Column(String, nullable=False)
     description = Column(String, nullable=True)
     prompt = Column(String, nullable=False)
+    # The model it was written for. What runs is chosen by the task
     model = Column(String, nullable=False)
+    task_key = Column(
+        String,
+        ForeignKey("prompts.llm_task.key", use_alter=True, name="prompt_task_key_fkey"),
+        nullable=True,
+    )
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_by = Column(String, nullable=True)
+
+
+class LLMTask(PromptsBase):
+    """
+    Something the platform uses a model for, with the prompt and model it uses now
+    """
+
+    __tablename__ = "llm_task"
+    __table_args__ = {"schema": "prompts"}
+    key = Column(String, primary_key=True)
+    title = Column(String, nullable=False)
+    description = Column(String, nullable=True)
+    enabled = Column(Boolean, nullable=False, server_default=sa.false())
+    # The placeholders of each part of the prompt. Parts are separated by "====="
+    prompt_parts = Column(JSONB, nullable=False)
+    prompt_id = Column(Integer, ForeignKey(Prompt.prompt_id), nullable=True)
+    llm_model_id = Column(Integer, ForeignKey(LLMModel.llm_model_id), nullable=True)
+    # Whether the task can hand difficult items to a second model
+    has_fallback = Column(Boolean, nullable=False, server_default=sa.false())
+    fallback_model_id = Column(
+        Integer, ForeignKey(LLMModel.llm_model_id), nullable=True
+    )
+    updated_at = Column(DateTime(timezone=True), server_default=func.now())
+    updated_by = Column(String, nullable=True)
 
 
 class Legislation(Base):
@@ -558,6 +633,45 @@ class PromptBatch(PromptsBase):
     skipped = Column(
         Integer, nullable=False, default=0
     )  # Skipped due to not matching the predicate
+    # The model that was used, which can differ from the one the prompt was written for
+    model = Column(String, nullable=True)
+
+
+class LLMUsage(PromptsBase):
+    """
+    One row for each call to a model. The task and model are kept as text, so the history
+    stays right when those are changed later.
+    """
+
+    __tablename__ = "llm_usage"
+    __table_args__ = (
+        Index("ix_prompts_llm_usage_created_at", "created_at"),
+        {"schema": "prompts"},
+    )
+    llm_usage_id = Column(BIGINT, primary_key=True)
+    created_at = Column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    task_key = Column(String, nullable=False)
+    provider = Column(String, nullable=False)
+    model = Column(String, nullable=False)
+    prompt_id = Column(
+        Integer, ForeignKey(Prompt.prompt_id, ondelete="SET NULL"), index=True
+    )
+    # Indexed because importing a bill again deletes its batches
+    prompt_batch_id = Column(
+        Integer,
+        ForeignKey(PromptBatch.prompt_batch_id, ondelete="SET NULL"),
+        index=True,
+    )
+    input_tokens = Column(Integer, nullable=False, server_default="0")
+    # Includes the tokens a model spends on thinking, which are billed as output
+    output_tokens = Column(Integer, nullable=False, server_default="0")
+    # US dollars, at the prices when the call was made
+    cost = Column(Float, nullable=True)
+    duration_ms = Column(Integer, nullable=False)
+    # Kind of error if the call failed
+    error = Column(String, nullable=True)
 
 
 class LegislationContent(Base):
@@ -1548,7 +1662,7 @@ class User(AuthenticationBase):
     email = Column(String, unique=True, nullable=False)
     email_verified = Column(DateTime, nullable=True)
     image = Column(String, nullable=True)
-    # "admin" can see the platform status pages; everyone else is a "user"
+    # "admin" can use the admin pages; everyone else is a "user"
     role = Column(String, nullable=False, server_default="user")
 
     created_at = Column(DateTime(timezone=True), server_default=func.now())
@@ -1556,6 +1670,18 @@ class User(AuthenticationBase):
 
     accounts = relationship("Account", back_populates="user", cascade="all, delete-orphan")
     sessions = relationship("Session", back_populates="user", cascade="all, delete-orphan")
+
+
+class UserBlock(AuthenticationBase):
+    """
+    Emails that can't sign in or use an account, on either site
+    """
+
+    __tablename__ = "user_block"
+
+    email = Column(String, primary_key=True)  # Lower case
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    created_by = Column(String, nullable=False)
 
 
 class Account(AuthenticationBase):

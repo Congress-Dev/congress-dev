@@ -9,8 +9,22 @@ import { db } from '~/server/db';
 
 declare module 'next-auth' {
 	interface Session {
-		user: { id: string; role: string } & DefaultSession['user'];
+		user: {
+			id: string;
+			role: string;
+			blocked: boolean;
+		} & DefaultSession['user'];
 	}
+}
+
+async function isBlocked(email: string | null | undefined) {
+	if (!email) return false;
+
+	const block = await db.user_block.findUnique({
+		where: { email: email.toLowerCase() },
+	});
+
+	return block !== null;
 }
 
 const {
@@ -51,15 +65,24 @@ const {
 		},
 	},
 	callbacks: {
-		session: ({ session, user }) => ({
-			...session,
-			user: {
-				...session.user,
-				id: user.id,
-				// Sessions live in the database, so this is re-read on each request
-				role: (user as { role?: string }).role ?? 'user',
-			},
-		}),
+		signIn: async ({ user, profile }) =>
+			!(await isBlocked(profile?.email ?? user.email)),
+		session: async ({ session, user }) => {
+			const blocked = await isBlocked(user.email);
+
+			return {
+				...session,
+				user: {
+					...session.user,
+					id: user.id,
+					// Sessions live in the database, so this is re-read on each request
+					role: blocked
+						? 'user'
+						: ((user as { role?: string }).role ?? 'user'),
+					blocked,
+				},
+			};
+		},
 	},
 });
 

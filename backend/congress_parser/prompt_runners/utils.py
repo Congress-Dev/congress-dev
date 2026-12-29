@@ -1,53 +1,6 @@
 from collections import defaultdict
-import time
-import logging
 from typing import Dict, List, Optional, Tuple, Union
 from congress_db.models import LegislationContent, Prompt, PromptBatch, USCContent
-from litellm import completion
-import litellm
-import os
-
-litellm.turn_off_message_logging = True
-litellm._logging._disable_debugging()
-
-llm_host = os.environ.get("LLM_HOST", "http://10.0.0.120:11434")
-
-
-def run_query(
-    query: str,
-    model: str = "ollama/qwen2.5:32b",
-    *,
-    num_ctx: int = 4096,
-    json: bool = True,
-    max_tokens: int = 10000,
-) -> dict:
-    start_time = time.time()
-    response = completion(
-        model=model,
-        messages=[{"role": "user", "content": query}],
-        api_base=llm_host,
-        format="json" if json else None,
-        timeout=60,
-        max_tokens=max_tokens,
-        num_ctx=num_ctx,
-    )
-    end_time = time.time()
-    log_obj = {
-        "response_time": end_time - start_time,
-        "name": model,
-    }
-    if response.usage:
-        if hasattr(response.usage, "prompt_tokens"):
-            log_obj["input_tokens"] = response.usage.prompt_tokens
-        if hasattr(response.usage, "completion_tokens"):
-            log_obj["output_tokens"] = response.usage.completion_tokens
-        if hasattr(response.usage, "total_tokens"):
-            log_obj["total_tokens"] = response.usage.total_tokens
-    logging.info(
-        "Model response",
-        extra={"model": log_obj},
-    )
-    return response
 
 
 def indent_block(block: str) -> str:
@@ -125,6 +78,17 @@ def print_clause(
     printed_str += get_my_row_content(me)
     printed_str += indent_block(recurse(legis_by_parent, lc_id))
     return printed_str
+
+
+def discard_batch(session, prompt_batch_id: int) -> None:
+    """
+    Removes a run that could not finish and its results, so the bill is tried again later
+    """
+    session.rollback()
+    session.query(PromptBatch).filter(
+        PromptBatch.prompt_batch_id == prompt_batch_id
+    ).delete(synchronize_session=False)
+    session.commit()
 
 
 def get_existing_batch_or_content(

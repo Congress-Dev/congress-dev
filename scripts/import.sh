@@ -32,8 +32,6 @@ main() {
     docker build -q -t "$IMAGE" -f backend/.docker/Dockerfile backend || exit 1
 
     run bills
-    # The models are turned off for now. To use them again, add "run prompts" at the
-    # end: it can take days, and nothing should have to wait for it.
     run bioguide
     run sponsors
     run actions
@@ -41,6 +39,12 @@ main() {
     run statuses
     run cleanup
     echo "=== $(date -u) import finished"
+
+    # Only does something for tasks that are turned on in the admin pages. It can take
+    # days, so it has a lock of its own and the next import does not wait for it.
+    exec 9>&-
+    exec 8> "$HOME/congress-prompts.lock"
+    flock -n 8 && run prompts
 }
 
 # Keeps the previous copy of a file that can't be downloaded

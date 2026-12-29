@@ -3,6 +3,7 @@ import traceback
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
+from congress_fastapi.routes.admin import router as admin_router
 from congress_fastapi.routes.members import router as members_router
 from congress_fastapi.routes.legislation import router as legislation_router
 from congress_fastapi.routes.legislation_version import (
@@ -49,6 +50,7 @@ async def log_exceptions_middleware(request: Request, call_next):
         raise e
 
 
+app.include_router(admin_router)
 app.include_router(members_router)
 app.include_router(legislation_router)
 app.include_router(legislation_version_router)

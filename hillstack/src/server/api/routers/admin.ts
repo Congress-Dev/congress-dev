@@ -94,6 +94,7 @@ export const adminRouter = createTRPCRouter({
 						successful: true,
 						failed: true,
 						skipped: true,
+						model: true,
 						prompt: { select: { title: true, model: true } },
 						legislation_version: { select: legislationSelect },
 					},

@@ -10,11 +10,12 @@ from congress_parser.utils.logger import LogContext
 import jsonschema
 
 from datetime import datetime
+from congress_parser.prompt_runners.llm import ModelUnavailable, Task, run_query
 from congress_parser.prompt_runners.utils import (
+    discard_batch,
     get_existing_batch_or_content,
     get_legis_by_parent_and_id,
     print_clause,
-    run_query,
 )
 
 """
@@ -43,21 +44,22 @@ def normalize_tags(tags: List[str]) -> List[str]:
     )
 
 
-def bill_tagger(legis_version_id: int, prompt_id: int):
+def bill_tagger(legis_version_id: int, task: Task):
     with LogContext(
         {"legislation_version": {"legislation_version_id": legis_version_id}}
     ):
         session = Session()
         existing_prompt_batch, prompt, legis_content = get_existing_batch_or_content(
-            legis_version_id, prompt_id, session
+            legis_version_id, task.prompt_id, session
         )
         if existing_prompt_batch:
             return
         legis_by_parent, legis_by_id = get_legis_by_parent_and_id(legis_content)
 
-        prompt_text = prompt.prompt
+        prompt_text = task.prompt
         prompt_batch = PromptBatch(
-            prompt_id=prompt_id,
+            prompt_id=task.prompt_id,
+            model=task.model.full_name,
             legislation_version_id=legis_version_id,
             attempted=0,
             successful=0,
@@ -82,7 +84,8 @@ def bill_tagger(legis_version_id: int, prompt_id: int):
             query = prompt_text.format(clause=clause)
             response = run_query(
                 query,
-                prompt.model or "ollama/hf.co/bartowski/Qwen2.5-14B-Instruct-1M-GGUF:latest",
+                task,
+                prompt_batch_id=prompt_batch.prompt_batch_id,
                 num_ctx=100000,
             )
             resp_dict = json.loads(response.choices[0].message.content)
@@ -97,6 +100,9 @@ def bill_tagger(legis_version_id: int, prompt_id: int):
             session.add(tag_obj)
             logging.debug(f"Tagged {lc.legislation_content_id} with {tags}")
             prompt_batch.successful += 1
+        except ModelUnavailable:
+            discard_batch(session, prompt_batch.prompt_batch_id)
+            raise
         except Exception as e:
             prompt_batch.failed += 1
             logging.exception("Failed to tag clause")

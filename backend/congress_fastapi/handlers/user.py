@@ -16,6 +16,7 @@ from congress_db.models import (
     Legislation,
     Legislator,
     UserLLMQuery,
+    UserBlock,
     UserLegislation,
     UserLegislator,
     LegislationSponsorship,
@@ -254,7 +255,17 @@ async def handle_get_user(cookie):
 
     database = await get_database()
 
-    query = select(UserIdent).where(UserIdent.user_auth_cookie == cookie)
+    query = (
+        select(UserIdent)
+        .where(UserIdent.user_auth_cookie == cookie)
+        .where(UserIdent.user_auth_expiration > datetime.now())
+        # Blocked on the admin pages
+        .where(
+            ~select(UserBlock.email)
+            .where(UserBlock.email == func.lower(UserIdent.user_id))
+            .exists()
+        )
+    )
     result = await database.fetch_all(query)
 
     if len(result) > 0:
@@ -304,6 +315,9 @@ async def handle_user_login(access_token: str, expires_in: int) -> UserLoginResp
         }
 
         user_query = await handle_update_user_auth(user)
+        if user_query is None:
+            # The account is blocked
+            raise InvalidTokenException()
 
         return {
             **user_query,
