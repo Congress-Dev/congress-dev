@@ -43,11 +43,8 @@ def recurse(
             printed_str += "```\n"
         res = recurse(
             parents,
-            (
-                lc.legislation_content_id
-                if hasattr(lc, "legislation_content_id")
-                else lc.usc_content_id
-            ),
+            # Not hasattr, rows of the async database have every attribute
+            getattr(lc, "legislation_content_id", None) or lc.usc_content_id,
         )
         if res.strip() != "":
             if lc.content_type == "quoted-block":

@@ -1,17 +1,20 @@
 import os
-from typing import List, Optional
+from typing import List
 import chromadb
 from chromadb.api.models.AsyncCollection import AsyncCollection
 from chromadb.api.types import IncludeEnum
 from chromadb.config import DEFAULT_TENANT, DEFAULT_DATABASE, Settings
-from sqlalchemy import select, or_
+from fastapi import HTTPException, status
+from sqlalchemy import func, select, or_
 
 from congress_fastapi.db.postgres import get_database
 from congress_db.models import (
     USCContent,
     USCChapter,
+    USCRelease,
     USCSection,
 )
+from congress_db.releases import latest_release_query
 
 chroma_host = (
     os.environ.get(
@@ -23,11 +26,15 @@ chroma_host = (
 )
 
 
-async def get_usc_content_by_citation(citation: str) -> Optional[USCContent]:
+async def get_latest_release() -> USCRelease:
     database = await get_database()
-    query = select(USCContent).where(USCContent.usc_ident == citation)
-    result = await database.fetch_one(query)
-    return result
+    release = await database.fetch_one(latest_release_query())
+    if release is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No US Code release has been imported",
+        )
+    return release
 
 
 async def get_usc_content_by_citations(citations: List[str]) -> List[USCContent]:
@@ -36,17 +43,10 @@ async def get_usc_content_by_citations(citations: List[str]) -> List[USCContent]
         USCContent,
     ).where(
         or_(*[USCContent.usc_ident == cite for cite in citations]),
-        USCContent.version_id == 1,
+        USCContent.version_id == (await get_latest_release()).version_id,
     )
     results = await database.fetch_all(query)
     return results
-
-
-async def get_usc_chapter_by_short_title(short_title: str) -> Optional[USCChapter]:
-    database = await get_database()
-    query = select(USCChapter).where(USCChapter.short_title == short_title)
-    result = await database.fetch_one(query)
-    return result
 
 
 async def get_usc_chapter_by_short_titles(short_titles: List[str]) -> List[USCChapter]:
@@ -61,22 +61,32 @@ async def get_usc_chapter_by_short_titles(short_titles: List[str]) -> List[USCCh
         USCChapter,
     ).where(
         or_(*[USCChapter.short_title == title for title in short_titles]),
-        USCChapter.usc_release_id == 1,
+        USCChapter.usc_release_id == (await get_latest_release()).usc_release_id,
     )
     results = await database.fetch_all(query)
     return results
 
 
-async def read_usc_content(congress_id: int, citation: str) -> List[USCContent]:
+async def read_usc_section(citation: str) -> List[USCContent]:
+    """
+    Everything in the section with this citation, in order, from the latest release
+    """
+    release = await get_latest_release()
     database = await get_database()
+    section = (
+        select(USCSection.usc_section_id)
+        .where(
+            USCSection.version_id == release.version_id,
+            func.lower(USCSection.usc_ident) == citation.lower(),
+        )
+        .order_by((USCSection.usc_ident == citation).desc(), USCSection.usc_section_id)
+        .limit(1)
+        .scalar_subquery()
+    )
     query = (
         select(USCContent)
-        .join(USCChapter, USCChapter.usc_release_id == congress_id)
-        .join(USCSection, USCSection.usc_chapter_id == USCChapter.usc_chapter_id)
-        .where(
-            USCContent.usc_section_id == USCSection.usc_section_id,
-                USCContent.usc_ident.ilike(citation),
-        )
+        .where(USCContent.usc_section_id == section)
+        .order_by(USCContent.usc_content_id)
     )
     return await database.fetch_all(query)
 

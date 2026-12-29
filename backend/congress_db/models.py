@@ -859,7 +859,18 @@ class USCRelease(Base):
     effective_date = Column(Date)
     long_title = Column(String)
 
+    # The name on uscode.house.gov, such as 119-162not155: everything up to Public Law
+    # 119-162, except for 119-155
+    release_point = Column(String, unique=True)
+    congress = Column(Integer)
+    law_number = Column(Integer)
+
     created_at = Column(DateTime(timezone=False), server_default=func.now())
+    # Not set while it's being imported, or when that failed. Use
+    # congress_db.releases to find the latest one that can be used.
+    completed_at = Column(DateTime(timezone=False))
+    # Releases are only comparable when they were read by the same version
+    parser_version = Column(Integer)
     version_id = Column(Integer, ForeignKey("version.version_id", ondelete="CASCADE"))
 
     def to_dict(self):
@@ -928,6 +939,13 @@ class USCSection(Base):
 
     content_type = Column(String)  # Holds the tag name
 
+    # The same in two releases when the section's text is the same. The notes, which
+    # include the source credit, have their own.
+    content_hash = Column(String)
+    notes_hash = Column(String)
+    # A few sections occur more than once under the same usc_ident
+    occurrence = Column(Integer)
+
     usc_chapter_id = Column(
         Integer,
         ForeignKey("usc_chapter.usc_chapter_id", ondelete="CASCADE"),
@@ -949,6 +967,42 @@ class USCSection(Base):
             "version": self.version_id,
         }
         return {k: v for (k, v) in boi.items() if v is not None}
+
+
+Index("ix_usc_section_version_ident", USCSection.version_id, USCSection.usc_ident)
+
+
+class USCNote(Base):
+    """
+    A note to a section, chapter or title, which isn't part of the law's own text.
+    These are kept out of usc_content because bills would be applied to them.
+    """
+
+    __tablename__ = "usc_note"
+
+    usc_note_id = Column(Integer, primary_key=True)
+
+    # Empty for the notes of the title itself
+    usc_section_id = Column(
+        Integer,
+        ForeignKey("usc_section.usc_section_id", ondelete="CASCADE"),
+        index=True,
+    )
+    usc_chapter_id = Column(
+        Integer,
+        ForeignKey("usc_chapter.usc_chapter_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    version_id = Column(
+        Integer, ForeignKey("version.version_id", ondelete="CASCADE"), index=True
+    )
+
+    order_number = Column(Integer, nullable=False)
+    # sourceCredit, footnote, or the topic in the XML, such as amendments
+    note_type = Column(String, nullable=False)
+    heading = Column(String)
+    content_str = Column(String)
 
 
 class USCContent(Base):

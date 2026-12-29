@@ -2,7 +2,8 @@
 
 Linear: [PAR-30](https://linear.app/mustyoshi/issue/PAR-30)
 
-Status: plan, nothing built yet. Measurements are from 2026-12-29, using real archives
+Status: steps 1 to 3 of section 4 are built. The comparison pages and the import on the
+server are not. Measurements are from 2026-12-29, using real archives
 from uscode.house.gov and a throwaway Postgres 16 database.
 
 ## Summary
@@ -32,9 +33,9 @@ More archives can be downloaded than are listed. 30 were found, from Public Law 
   soon**: the site has already dropped older ones, and a kept archive can always be parsed
   again.
 
-## 2. What the importer loses today
+## 2. What the previous importer lost
 
-The current importer was run on the oldest and newest of these releases. No title raised an
+The importer before this work was run on the oldest and newest of these releases. No title raised an
 error in either: all 58 finished. The losses are silent.
 
 | Problem | Size (newest release) | Cause |
@@ -47,9 +48,9 @@ error in either: all 58 finished. The losses are silent.
 The Title 50 appendix is also empty, but correctly so: it was eliminated and its file
 contains only a note.
 
-### Why titles 5 and 18 fail
+### Why titles 5 and 18 failed
 
-`import_title` recognises a section by the shape of its identifier: exactly
+`import_title` recognised a section by the shape of its identifier: exactly
 `/us/usc/tXX/sYYY`. The appendices don't look like that.
 
 - **5A**: its sections have no identifier at all, and its reorganization plans are
@@ -70,6 +71,7 @@ Recognising them is not enough either: reorganization plans have no `num`, and
 Split `import_title` into a parser that returns plain objects and a step that stores them,
 so the parser can be tested without a database.
 
+- `importers/uscode_parser.py` has the parser, `importers/releases.py` the rest.
 - Recognise containers and sections **by tag**, not by identifier depth. Sections are
   `section`, `courtRule`, `reorganizationPlan`, and a `level` that directly holds text.
   Ignore any inside `quotedContent` or notes.
@@ -79,8 +81,9 @@ so the parser can be tested without a database.
 - Elements without an identifier get one built from their parent's plus their number or
   heading, never their position, so that it is the same in every release. Title 11A's rules
   (`/us/usc/ptI/rule1002`) get the missing `t11a`.
-- After each title, compare the sections in the XML with those stored. A difference fails
-  the title. This is what would have caught all of the above.
+- An unknown element fails the title. So does a different number of sections than a
+  separate count of the XML finds. This is what would have caught all of the above.
+- Footnotes are notes, and no longer in the middle of the law's text.
 
 ### 3.2 Schema
 
@@ -97,7 +100,13 @@ rows stay valid.
 | | `notes_hash` | Source credits and notes |
 | | `occurrence` | A few sections appear twice under one identifier |
 
-Plus an index on `usc_section (version_id, usc_ident)`.
+Plus an index on `usc_section (version_id, usc_ident)`, and a new table `usc_note` for the
+text of notes, source credits and footnotes. They are not in `usc_content`, because bills
+would be applied to them there.
+
+Releases that are already in the database count as completed. They have no hashes and no
+`release_point`, so they can't be compared, and the importer doesn't mistake them for its
+own.
 
 The hash is taken before `<usccite>` tags are added, and excludes `usc_guid`: the site
 generates new ones for every release. Every file differs between releases for that reason,
@@ -116,8 +125,8 @@ so comparing files or GUIDs doesn't work.
   because `import.sh` runs containers with `--rm`.
 - Rows are inserted in bulk, instead of one flush per row.
 
-Expected cost, from the current importer: about 2.5 minutes and 420 MB per release,
-so roughly 13 GB for all 30, somewhat more with the restored text.
+Measured with 4 processes: about 45 seconds and 580 MB per release, so roughly 17 GB for
+all 30. About 155 MB of each release is notes. The archives take another 3.2 GB.
 
 ### 3.4 Keep the back-fill from changing bills
 
@@ -125,11 +134,11 @@ so roughly 13 GB for all 30, somewhat more with the restored text.
 take the release with the newest `created_at` as the law a bill is compared with. Importing
 an old release would make it the base for every bill imported afterwards.
 
-- One helper, "latest completed release", ordered by date and law number. Use it in
+- One helper, `congress_db/releases.py`, finds the latest completed release by its law
+  number. It is used in
   `run_through.py`, `table3.py`, `chroma_uscode.py`, and the Flask and FastAPI code.
-- `congress_fastapi` hardcodes version 1, release 1 and release 4. Replace those too.
-  `GET /uscode/{title}/{section}` also indexes the section's name instead of its content
-  (`section[0].usc_content_id`), so it can't work at all today.
+- `congress_fastapi` had version 1, release 1 and release 4 hardcoded, and uses it now too.
+  `GET /uscode/{title}/{section}` always failed, because of two other bugs.
 - Bills that are already imported keep their base.
 
 ### 3.5 Comparing releases
@@ -150,7 +159,7 @@ In hillstack, with a new tRPC router:
 - `/congress/uscode/compare?from=&to=`: two release pickers, defaulting to the newest and the
   one before it, and the changed sections grouped by title.
 - Opening a section lines up both versions by identifier and highlights the changed words.
-- Sections where only notes changed are listed as such, without the text (see decision 2).
+- Sections where only notes changed are listed separately, and can be opened as well.
 - PR #176, still open, adds a US Code viewer. The comparison uses its own router and route
   so that either can be merged first.
 
@@ -172,25 +181,21 @@ Not part of this work, but this is what the hashes make possible:
 2. Migration, "latest completed release" helper, and its use everywhere.
 3. Import command. Import all 30 into a throwaway database, and check the counts.
 4. Comparison router and pages.
-5. On the server: apply the migration, deploy, download the archives, import, and turn on the
-   nightly check for new releases.
+5. On the server: apply the migration **before** merging, because the deploy and the nightly
+   import use the new columns right away. The code from before works with it too. Then create
+   `~/usc-archives`, which makes the nightly import add every release it doesn't have.
 
 Steps 1 to 3 are one pull request, step 4 another.
 
 ## 5. Decisions
 
-1. **Which release should new bills be compared with after the back-fill?** Proposed: the
-   newest completed one. This moves new bills to 119-162not155, while bills already imported
-   stay on their current base. Using the release in force on each bill's date is more
-   accurate, but only possible from January 2026 on.
-2. **Store the text of notes?** Proposed: not yet, only their hash. Notes and credits are as
-   long as the law itself, so this would add very roughly 5 GB for 30 releases. Keeping the
-   archives means they can be added later.
+1. **New bills are compared with the newest completed release.** Bills that are already
+   imported stay on their current base. Using the release in force on each bill's date would
+   be more accurate, but is only possible from January 2026 on.
+2. **The text of notes is stored now**, not only its hash.
 
 ## 6. Not checked
 
 - The production database: which releases it has, and its free disk space. A release already
   there can't be compared with new ones unless its archive still exists, because the old
   parser dropped text.
-- The 28 releases between the oldest and newest were not all imported, only confirmed to
-  download.

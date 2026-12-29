@@ -50,8 +50,6 @@ from unidecode import unidecode  # GPLV2
 
 import sqlalchemy
 
-from sqlalchemy import desc
-
 from congress_parser.actions import ActionObject
 from congress_parser.actions import determine_action as determine_action2
 from congress_parser.actions.redesignate import redesignate
@@ -69,7 +67,6 @@ from congress_db.models import (
     USCContent,
     Version,
     USCSection,
-    USCRelease,
     Congress,
 )
 from congress_parser.metadata.sponsors import (
@@ -79,6 +76,7 @@ from congress_parser.metadata.sponsors import (
 
 from congress_parser.utils.logger import LogContext
 from congress_parser.utils.cite_parser import parse_action_for_cite, ActionObject
+from congress_db.releases import get_latest_release
 from congress_db.session import Session, init_session
 from congress_parser.translater import translate_paragraph
 
@@ -154,10 +152,7 @@ def get_congress_from_session_number(session_number: int, session) -> int:
 
 
 def find_or_create_bill(bill_obj: dict, title: str, session: "SQLAlchemy.session"):
-    release_point = (
-        session.query(USCRelease).order_by(desc(USCRelease.created_at)).limit(1).all()
-    )
-    new_version = Version(base_id=release_point[0].version_id)
+    new_version = Version(base_id=get_latest_release(session).version_id)
     session.add(new_version)
     session.commit()
     existing_bill = (
@@ -602,10 +597,7 @@ def parse_archive(
     session = Session()
     # Get latest release version for the base
     # TODO: Move these around to select the correct release point given the bill
-    release_point = (
-        session.query(USCRelease).order_by(desc(USCRelease.created_at)).limit(1).all()
-    )
-    BASE_VERSION = release_point[0].version_id
+    BASE_VERSION = get_latest_release(session).version_id
     print("Base version is", BASE_VERSION)
     print("reee")
     archive = ZipFile(path)
@@ -762,13 +754,7 @@ def run_archives():
     session = Session()
     # Get latest release version for the base
     # TODO: Move these around to select the correct release point given the bill
-    release_point = (
-        session.query(USCRelease)
-        .order_by(desc(USCRelease.effective_date))
-        .limit(1)
-        .all()
-    )
-    BASE_VERSION = release_point[0].version_id
+    BASE_VERSION = get_latest_release(session).version_id
     print("Base version is", BASE_VERSION)
     rec = parse_archive("bills/116/hr_1.zip")
     rec = rec + parse_archive("bills/116/s_1.zip")

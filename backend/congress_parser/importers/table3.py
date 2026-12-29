@@ -8,7 +8,8 @@ import requests
 from lxml import etree
 
 
-from congress_db.models import USCPopularName, USCActSection, USCRelease
+from congress_db.models import USCPopularName, USCActSection
+from congress_db.releases import get_latest_release
 from congress_db.session import Session
 
 
@@ -82,18 +83,16 @@ if __name__ == "__main__":
     popular_name_objs = get_popular_names()
     table_3_objs = get_table_3()
 
-    latest_release: USCRelease = session.query(USCRelease).order_by(
-        USCRelease.effective_date.desc()
-    ).limit(1).all()
-    if latest_release is not None and len(latest_release) > 0:
-        print("Latest release is", latest_release[0].short_title)
+    latest_release = get_latest_release(session)
+    if latest_release is not None:
+        print("Latest release is", latest_release.short_title)
         pop_models = [
             USCPopularName(
                 name=obj["Name"],
                 public_law_number=obj["PubL"],
                 act_date=datetime(2000, 1, 1),  # TODO: I'm lazy
                 act_congress=int(obj["PubL"].split("-")[0]),
-                usc_release_id=latest_release[0].usc_release_id,
+                usc_release_id=latest_release.usc_release_id,
             )
             for obj in popular_name_objs
         ]

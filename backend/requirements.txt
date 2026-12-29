@@ -24,6 +24,9 @@ werkzeug<=2.0.0
 fastapi~=0.108.0
 uvicorn[standard]
 slowapi~=0.1.9
+# litellm needs 0.28 or later. The TestClient of this fastapi version doesn't work with
+# that, so tests use httpx.ASGITransport.
+httpx==0.29.0
 
 # Database tools
 alembic==1.16.5

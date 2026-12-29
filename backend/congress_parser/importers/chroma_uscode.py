@@ -41,6 +41,7 @@ from urllib.error import HTTPError, URLError
 import chromadb
 from chromadb.config import Settings
 
+from congress_db.releases import latest_release_query
 from congress_fastapi.db.postgres import get_database
 
 # ── Configuration ────────────────────────────────────────────────────────────
@@ -65,22 +66,13 @@ DEFAULT_BATCH_SIZE = 200
 
 async def get_latest_version_id(database) -> int:
     """Return the version_id associated with the most recent USC release point."""
-    row = await database.fetch_one(
-        """
-        SELECT v.version_id
-        FROM version v
-        JOIN usc_release ur ON ur.version_id = v.version_id
-        WHERE ur.effective_date IS NOT NULL
-        ORDER BY ur.effective_date DESC
-        LIMIT 1
-        """
-    )
+    row = await database.fetch_one(latest_release_query())
     if row is None:
         raise RuntimeError(
             "No USC release points found in the database.\n"
             "Run 'python3 -m congress_parser.importers.releases' first."
         )
-    return row[0]
+    return row.version_id
 
 
 async def count_sections(database, version_id: int) -> int:

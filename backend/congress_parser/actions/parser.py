@@ -494,13 +494,22 @@ def insert_section_after(
     return created_diffs
 
 
-def find_last_child(content: USCContent, session: "Session") -> Optional[USCContent]:
+def find_last_child(
+    content: USCContent, session: "Session", *, skip_text: bool = False
+) -> Optional[USCContent]:
+    """With skip_text, ignores text that continues the content after its children"""
     query = (
         select(USCContent)
         .where(USCContent.parent_id == content.usc_content_id)
         .order_by(USCContent.order_number.desc())
         .limit(1)
     )
+    if skip_text:
+        # Rows that bills inserted don't always have a type
+        content_type = func.coalesce(USCContent.content_type, "")
+        query = query.where(
+            content_type.notlike("%}continuation"), content_type.notlike("%}proviso")
+        )
     return session.execute(query).scalars().first()
 
 
@@ -516,13 +525,14 @@ def insert_contents(
     Inserts bill content below the parent, after the sibling or else at the end.
     """
     last_child = find_last_child(parent_content, session)
-    sibling = sibling or last_child
+    # A new paragraph goes before the text that follows the list
+    sibling = sibling or find_last_child(parent_content, session, skip_text=True)
     order_number = sibling.order_number + 1 if sibling else 0
     # In the middle, everything shares the order of the next existing child, because
     # counting up would move the new content past it. The views put changed content
     # first in a tie, and new content is otherwise in order of its id.
-    is_last = (
-        sibling is None or sibling.usc_content_id == last_child.usc_content_id
+    is_last = last_child is None or (
+        sibling is not None and sibling.usc_content_id == last_child.usc_content_id
     )
     created_diffs: List[USCContentDiff] = []
     for index, child in enumerate(contents_to_insert):
