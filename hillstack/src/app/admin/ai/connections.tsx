@@ -97,10 +97,16 @@ function Gemini({ keyEnd }: { keyEnd: string | null }) {
 				</Link>
 				, then paste it here.
 			</Typography>
-			<Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+			<Box
+				sx={{
+					display: 'flex',
+					flexWrap: 'wrap',
+					gap: 1,
+					alignItems: 'flex-start',
+				}}
+			>
 				<TextField
 					autoComplete='new-password'
-					fullWidth
 					helperText={
 						keyEnd
 							? `A key ending in ${keyEnd} is saved. It can’t be shown again, only replaced.`
@@ -109,6 +115,7 @@ function Gemini({ keyEnd }: { keyEnd: string | null }) {
 					label={keyEnd ? 'New key' : 'Key'}
 					onChange={(event) => setKey(event.target.value)}
 					size='small'
+					sx={{ flex: '1 1 260px' }}
 					type='password'
 					value={key}
 				/>
@@ -147,13 +154,20 @@ function Ollama({ address }: { address: string | null }) {
 				Models that run on your own computer. They need no key, only the
 				address of the computer.
 			</Typography>
-			<Box sx={{ display: 'flex', gap: 1, alignItems: 'flex-start' }}>
+			<Box
+				sx={{
+					display: 'flex',
+					flexWrap: 'wrap',
+					gap: 1,
+					alignItems: 'flex-start',
+				}}
+			>
 				<TextField
-					fullWidth
 					label='Address'
 					onChange={(event) => setDraft(event.target.value)}
 					placeholder='http://192.168.1.20:11434'
 					size='small'
+					sx={{ flex: '1 1 260px' }}
 					value={draft}
 				/>
 				<Button
