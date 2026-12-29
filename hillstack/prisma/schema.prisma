@@ -575,7 +575,7 @@ model usc_note {
   usc_section    usc_section? @relation(fields: [usc_section_id], references: [usc_section_id], onDelete: Cascade, onUpdate: NoAction)
   version        version?     @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
 
-  @@index([usc_chapter_id], map: "ix_usc_note_usc_chapter_id")
+  @@index([usc_chapter_id, usc_section_id], map: "ix_usc_note_chapter_section")
   @@index([usc_section_id], map: "ix_usc_note_usc_section_id")
   @@index([version_id], map: "ix_usc_note_version_id")
   @@schema("public")

@@ -991,7 +991,6 @@ class USCNote(Base):
     usc_chapter_id = Column(
         Integer,
         ForeignKey("usc_chapter.usc_chapter_id", ondelete="CASCADE"),
-        index=True,
         nullable=False,
     )
     version_id = Column(
@@ -1003,6 +1002,9 @@ class USCNote(Base):
     note_type = Column(String, nullable=False)
     heading = Column(String)
     content_str = Column(String)
+
+
+Index("ix_usc_note_chapter_section", USCNote.usc_chapter_id, USCNote.usc_section_id)
 
 
 class USCContent(Base):

@@ -1,0 +1,210 @@
+import {
+	Alert,
+	Box,
+	Breadcrumbs,
+	Link as MuiLink,
+	Typography,
+} from '@mui/material';
+import type { Metadata } from 'next';
+import Link from 'next/link';
+import { notFound } from 'next/navigation';
+import { ReleasePicker, USCodeContent, USCodeNotes } from '~/components/uscode';
+import { api } from '~/trpc/server';
+import {
+	formatUSCodeHeading,
+	getTitleIdent,
+	getUSCodePath,
+	LATEST,
+	parseUSCodePath,
+} from '~/utils/uscode';
+
+interface PageProps {
+	params: Promise<{ path?: string[] }>;
+}
+
+export async function generateMetadata({
+	params,
+}: PageProps): Promise<Metadata> {
+	const { ident } = parseUSCodePath((await params).path);
+	const [title, ...rest] = ident?.split('/').slice(3) ?? [];
+	const name = title
+		? [title.slice(1).toUpperCase(), 'U.S.C.', rest.at(-1)]
+				.join(' ')
+				.replace(/ s(\d)/, ' § $1')
+		: 'United States Code';
+	return { title: `${name.trim()} - Congress.dev` };
+}
+
+function EntryList({
+	items,
+}: {
+	items: { href: string; key: number; label: string }[];
+}) {
+	return (
+		<Box component='ul' sx={{ listStyle: 'none', m: 0, p: 0 }}>
+			{items.map((item) => (
+				<Box component='li' key={item.key} sx={{ py: 0.5 }}>
+					<MuiLink
+						component={Link}
+						href={item.href}
+						prefetch={false}
+						underline='hover'
+						variant='body2'
+					>
+						{item.label}
+					</MuiLink>
+				</Box>
+			))}
+		</Box>
+	);
+}
+
+async function TitleList({ release }: { release: string }) {
+	const titles = await api.uscode.titles({ release });
+	return (
+		<EntryList
+			items={(titles ?? []).map((title) => ({
+				href: getUSCodePath(
+					release,
+					getTitleIdent(title.short_title ?? ''),
+				),
+				key: title.usc_chapter_id,
+				label: `${title.short_title} - ${title.long_title}`,
+			}))}
+		/>
+	);
+}
+
+async function Entry({
+	release,
+	ident,
+	occurrence,
+}: {
+	release: string;
+	ident: string;
+	occurrence: number;
+}) {
+	const entry = await api.uscode.entry({ release, ident, occurrence });
+	if (!entry?.found) {
+		return (
+			<Alert severity='info'>
+				{ident.replace('/us/usc/', '')} is not in this release. It may
+				be in another one, or have another number.
+			</Alert>
+		);
+	}
+	const { title, section, parents, content, notes } = entry;
+	const titleName = `${title.short_title} - ${title.long_title}`;
+	const children =
+		section?.content_type === 'section'
+			? []
+			: await api.uscode.children({
+					chapterId: title.usc_chapter_id,
+					parentId: section?.usc_section_id ?? null,
+				});
+
+	return (
+		<>
+			{section && (
+				<Breadcrumbs maxItems={5} sx={{ mb: 1 }}>
+					<MuiLink
+						component={Link}
+						href={getUSCodePath(
+							release,
+							getTitleIdent(title.short_title ?? ''),
+						)}
+						underline='hover'
+						variant='body2'
+					>
+						{titleName}
+					</MuiLink>
+					{parents.map((parent) => (
+						<MuiLink
+							component={Link}
+							href={getUSCodePath(
+								release,
+								parent.usc_ident,
+								parent.occurrence ?? 1,
+							)}
+							key={parent.usc_section_id}
+							underline='hover'
+							variant='body2'
+						>
+							{formatUSCodeHeading(parent)}
+						</MuiLink>
+					))}
+				</Breadcrumbs>
+			)}
+			<Typography component='h1' gutterBottom variant='h6'>
+				{section ? formatUSCodeHeading(section) : titleName}
+			</Typography>
+			<EntryList
+				items={children.map((child) => ({
+					href: getUSCodePath(
+						release,
+						child.usc_ident,
+						child.occurrence ?? 1,
+					),
+					key: child.usc_section_id,
+					label: formatUSCodeHeading(child),
+				}))}
+			/>
+			<USCodeContent rows={content} />
+			<USCodeNotes notes={notes} />
+		</>
+	);
+}
+
+export default async function USCodePage({ params }: PageProps) {
+	const { release, ident, occurrence } = parseUSCodePath((await params).path);
+	const releases = await api.uscode.releases();
+	if (releases.length === 0) {
+		return (
+			<Alert severity='info'>
+				No release of the US Code has been imported yet.
+			</Alert>
+		);
+	}
+	const current =
+		release === LATEST
+			? releases[0]
+			: releases.find((item) => item.slug === release);
+	if (!current) notFound();
+
+	return (
+		<>
+			<Box
+				sx={{
+					display: 'flex',
+					flexWrap: 'wrap',
+					gap: 2,
+					alignItems: 'center',
+					justifyContent: 'space-between',
+					mb: 2,
+				}}
+			>
+				<Typography
+					component={ident ? 'div' : 'h1'}
+					variant={ident ? 'subtitle1' : 'h6'}
+				>
+					United States Code
+				</Typography>
+				<ReleasePicker
+					ident={ident}
+					occurrence={occurrence}
+					releases={releases}
+					value={current.slug}
+				/>
+			</Box>
+			{ident ? (
+				<Entry
+					ident={ident}
+					occurrence={occurrence}
+					release={release}
+				/>
+			) : (
+				<TitleList release={release} />
+			)}
+		</>
+	);
+}
