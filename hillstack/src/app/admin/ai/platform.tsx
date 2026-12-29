@@ -18,7 +18,13 @@ export function AiPlatform() {
 			<Typography gutterBottom variant='h4'>
 				AI
 			</Typography>
-			<Tabs onChange={(_, value: number) => setTab(value)} value={tab}>
+			<Tabs
+				allowScrollButtonsMobile
+				onChange={(_, value: number) => setTab(value)}
+				scrollButtons='auto'
+				value={tab}
+				variant='scrollable'
+			>
 				<Tab label='Tasks' />
 				<Tab label='Models' />
 				<Tab label='Usage' />
