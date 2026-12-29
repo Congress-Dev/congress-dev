@@ -517,6 +517,7 @@ model usc_content {
   section_display   String?            @db.VarChar
   heading           String?            @db.VarChar
   content_str       String?            @db.VarChar
+  links             Json?
   content_type      String?            @db.VarChar
   usc_section_id    Int?
   version_id        Int?
@@ -571,6 +572,7 @@ model usc_note {
   note_type      String       @db.VarChar
   heading        String?      @db.VarChar
   content_str    String?      @db.VarChar
+  links             Json?
   usc_chapter    usc_chapter  @relation(fields: [usc_chapter_id], references: [usc_chapter_id], onDelete: Cascade, onUpdate: NoAction)
   usc_section    usc_section? @relation(fields: [usc_section_id], references: [usc_section_id], onDelete: Cascade, onUpdate: NoAction)
   version        version?     @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)

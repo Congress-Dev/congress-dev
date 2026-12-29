@@ -150,8 +150,8 @@ async function Entry({
 					label: formatUSCodeHeading(child),
 				}))}
 			/>
-			<USCodeContent rows={content} />
-			<USCodeNotes notes={notes} />
+			<USCodeContent release={release} rows={content} />
+			<USCodeNotes notes={notes} release={release} />
 		</>
 	);
 }

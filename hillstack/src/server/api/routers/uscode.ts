@@ -245,6 +245,7 @@ export const uscodeRouter = createTRPCRouter({
 							section_display: true,
 							heading: true,
 							content_str: true,
+							links: true,
 						},
 						where: {
 							usc_section_id: section.usc_section_id,
@@ -259,6 +260,7 @@ export const uscodeRouter = createTRPCRouter({
 					note_type: true,
 					heading: true,
 					content_str: true,
+					links: true,
 				},
 				where: section
 					? { usc_section_id: section.usc_section_id }

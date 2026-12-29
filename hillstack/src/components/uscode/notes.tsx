@@ -6,27 +6,39 @@ import {
 	Box,
 	Typography,
 } from '@mui/material';
+import { USCodeText } from './linkedText';
 
 interface NoteRow {
 	usc_note_id: number;
 	note_type: string;
 	heading: string | null;
 	content_str: string | null;
+	links: unknown;
 }
 
-function Paragraphs({ text }: { text: string | null }) {
+function Paragraphs({ note, release }: { note: NoteRow; release: string }) {
 	return (
 		<Typography
 			sx={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}
 			variant='body2'
 		>
-			{text}
+			<USCodeText
+				links={note.links}
+				release={release}
+				text={note.content_str}
+			/>
 		</Typography>
 	);
 }
 
 /** Source credit, footnotes, and the editorial and statutory notes */
-export function USCodeNotes({ notes }: { notes: NoteRow[] }) {
+export function USCodeNotes({
+	notes,
+	release,
+}: {
+	notes: NoteRow[];
+	release: string;
+}) {
 	const credits = notes.filter((note) => note.note_type === 'sourceCredit');
 	const footnotes = notes.filter((note) => note.note_type === 'footnote');
 	const others = notes.filter(
@@ -40,7 +52,7 @@ export function USCodeNotes({ notes }: { notes: NoteRow[] }) {
 					key={note.usc_note_id}
 					sx={{ mt: 2, color: 'text.secondary' }}
 				>
-					<Paragraphs text={note.content_str} />
+					<Paragraphs note={note} release={release} />
 				</Box>
 			))}
 			{footnotes.length > 0 && (
@@ -56,7 +68,8 @@ export function USCodeNotes({ notes }: { notes: NoteRow[] }) {
 					{footnotes.map((note) => (
 						<Paragraphs
 							key={note.usc_note_id}
-							text={note.content_str}
+							note={note}
+							release={release}
 						/>
 					))}
 				</Box>
@@ -82,7 +95,7 @@ export function USCodeNotes({ notes }: { notes: NoteRow[] }) {
 									</Typography>
 								</AccordionSummary>
 								<AccordionDetails>
-									<Paragraphs text={note.content_str} />
+									<Paragraphs note={note} release={release} />
 								</AccordionDetails>
 							</Accordion>
 						) : (

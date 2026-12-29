@@ -36,7 +36,8 @@ def resolve_citations(text: str, title_num: str) -> str:
                 p_str = spit_out_xml(
                     title_num_m,
                     sec_num,
-                    f"section {text[matches.start('section'):end_ind]}",
+                    # As written, which can be "Section"
+                    text[matches.start("section") - len("section ") : end_ind],
                 )
                 # TODO: Is recursion the best option here?
                 return (
@@ -68,6 +69,8 @@ def resolve_citations(text: str, title_num: str) -> str:
                             inner_str[sub_match.start() : sub_match.end()],
                         )
                         last_inner_ind = sub_match.end()
+                # What follows the last number, such as the b of 254b
+                p_str += inner_str[last_inner_ind:]
                 return (
                     resolve_citations(
                         text[last_ind : matches.start("inner")], title_num_m

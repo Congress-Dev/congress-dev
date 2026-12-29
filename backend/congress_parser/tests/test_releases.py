@@ -206,3 +206,30 @@ def test_replace(session, archive):
         releases.import_release(NEW, replace=True)
     session.rollback()
     assert session.query(USCRelease).one().completed_at
+
+
+def test_add_links_to_an_older_import(session, archive):
+    xml = (
+        b'<uscDoc><title identifier="/us/usc/t2"><section identifier="/us/usc/t2/s1">'
+        b'<num value="1">1.</num><content>See <ref href="/us/usc/t2/s2">section 254b '
+        b"of this title</ref>.</content></section></title></uscDoc>"
+    )
+    archive(NEW, usc02=xml)
+    releases.import_release(NEW)
+    release = session.query(USCRelease).one()
+    query = session.query(USCContent).filter_by(usc_ident="/us/usc/t2/s1")
+    content = query.one()
+    imported = (content.content_str, content.links)
+    # As parser version 1 left it
+    content.content_str, content.links = "See section 254 of this title.", None
+    release.parser_version = 1
+    session.commit()
+    assert releases.releases_without_links() == [NEW]
+
+    releases.add_release_links(NEW)
+    content = query.one()
+    session.refresh(content)
+    assert (content.content_str, content.links) == imported
+    assert content.links
+    assert release.parser_version == 2
+    assert releases.releases_without_links() == []

@@ -84,14 +84,70 @@ export function getTitleOfIdent(ident: string): string {
 	return ident.split('/').slice(0, 4).join('/').toLowerCase();
 }
 
+const CITE_TAGS = /<\/?usccite\b[^>]*>/g;
+const SECTION_SIGNS = /\b(?:SS){1,2}(?=\s\d)/g;
+
+const toSectionSigns = (match: string) => '§'.repeat(match.length / 2);
+
 /** Headings are stored in ASCII, where § became SS. Also removes the citation tags. */
 export function formatUSCodeText(text: string | null | undefined): string {
 	return (text ?? '')
-		.replace(/<\/?usccite\b[^>]*>/g, '')
-		.replace(/\b(?:SS){1,2}(?=\s\d)/g, (match) =>
-			'§'.repeat(match.length / 2),
-		)
+		.replace(CITE_TAGS, '')
+		.replace(SECTION_SIGNS, toSectionSigns)
 		.trim();
+}
+
+export interface USCodeSegment {
+	text: string;
+	/** The identifier that the text refers to, if it is a reference */
+	ident?: string;
+}
+
+/**
+ * formatUSCodeText, split where the references are. The links are [start, end, ident]
+ * as stored, with positions that don't count the citation tags.
+ */
+export function splitUSCodeText(
+	text: string | null | undefined,
+	links: unknown,
+): USCodeSegment[] {
+	const plain = (text ?? '').replace(CITE_TAGS, '');
+	const formatted = plain.replace(SECTION_SIGNS, toSectionSigns);
+	// Positions move back by what the section signs before them saved, and the trim
+	const signs = [...plain.matchAll(SECTION_SIGNS)];
+	const trimmed = formatted.length - formatted.trimStart().length;
+	const move = (position: number) =>
+		signs.reduce(
+			(moved, sign) =>
+				sign.index < position ? moved - sign[0].length / 2 : moved,
+			position,
+		) - trimmed;
+
+	const result = formatted.trim();
+	const segments: USCodeSegment[] = [];
+	let done = 0;
+	for (const link of Array.isArray(links) ? links : []) {
+		const [start, end, ident] = link as [number, number, string];
+		const [from, to] = [move(start), move(end)];
+		if (from < done || to <= from || to > result.length) continue;
+		segments.push({ text: result.slice(done, from) });
+		segments.push({ text: result.slice(from, to), ident });
+		done = to;
+	}
+	segments.push({ text: result.slice(done) });
+	return segments.filter((segment) => segment.text);
+}
+
+/**
+ * Where a reference leads within a release. There are pages for sections and what
+ * contains them, so a reference to part of a section leads to its place on the page.
+ */
+export function getUSCodeCitationPath(release: string, ident: string): string {
+	const parts = ident.split('/');
+	const isWithinSection = parts.length > 5 && /^s\d/.test(parts[4] ?? '');
+	if (!isWithinSection) return getUSCodePath(release, ident);
+	const section = parts.slice(0, 5).join('/');
+	return `${getUSCodePath(release, section)}#${ident}`;
 }
 
 export function formatUSCodeHeading(item: {
