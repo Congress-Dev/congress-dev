@@ -81,6 +81,7 @@ cd backend && pytest congress_parser
 
 # Import data
 python3 -m congress_parser.importers.releases --all   # US Code releases (--list, --release 119-154)
+python3 -m congress_parser.importers.releases --add-links  # Releases imported by parser version 1
 python3 -m congress_parser.importers.bills       # Bill data
 python3 -m congress_parser.importers.amendments  # Amendments to bills
 

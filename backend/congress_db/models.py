@@ -1002,6 +1002,8 @@ class USCNote(Base):
     note_type = Column(String, nullable=False)
     heading = Column(String)
     content_str = Column(String)
+    # [start, end, usc_ident] of each reference to the US Code within content_str
+    links = Column(JSONB(none_as_null=True))
 
 
 Index("ix_usc_note_chapter_section", USCNote.usc_chapter_id, USCNote.usc_section_id)
@@ -1028,6 +1030,8 @@ class USCContent(Base):
     heading = Column(String)
     content_str = Column(String)
     content_type = Column(String)
+    # As in USCNote. The positions don't count the <usccite> tags in content_str.
+    links = Column(JSONB(none_as_null=True))
 
     usc_section_id = Column(
         Integer,

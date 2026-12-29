@@ -176,3 +176,27 @@ def test_unknown_elements_are_an_error():
         title("<mystery>Text</mystery>")
     with pytest.raises(UnknownElement, match="mystery"):
         title(section("<mystery>Text</mystery>"))
+
+
+def test_references_are_kept_apart_from_the_text():
+    body = (
+        "<content>See <ref href='/us/usc/t5/s552/a'>section 552(a) of title 5</ref>, "
+        "<ref href='/us/pl/1/2'>Pub. L. 1-2</ref> and "
+        "<ref href='/us/usc/t42/s210\u20131'>210\u20131</ref>.</content>"
+    )
+    content = only(title(section(body))).content
+    assert content.text == "See section 552(a) of title 5, Pub. L. 1-2 and 210-1."
+    assert [(content.text[x:y], href) for x, y, href in content.links] == [
+        ("section 552(a) of title 5", "/us/usc/t5/s552/a"),
+        ("210-1", "/us/usc/t42/s210-1"),
+    ]
+
+
+def test_references_in_notes():
+    body = (
+        "<content>Text</content><notes><note><heading>References</heading>"
+        "<p><ref href='/us/usc/t2/s2'>Section 2</ref> applies.</p></note></notes>"
+    )
+    (note,) = only(title(section(body))).notes
+    ((start, end, href),) = note.links
+    assert (note.text[start:end], href) == ("Section 2", "/us/usc/t2/s2")

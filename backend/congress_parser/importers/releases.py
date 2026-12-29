@@ -25,6 +25,7 @@ import re
 import sys
 import traceback
 import zipfile
+from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Dict, List, Optional, Tuple
@@ -37,6 +38,7 @@ from sqlalchemy import func, text
 from congress_db.models import (
     USCChapter,
     USCContent,
+    USCContentDiff,
     USCNote,
     USCRelease,
     USCSection,
@@ -52,6 +54,9 @@ from congress_parser.importers.uscode_parser import (
     to_ascii,
 )
 from congress_parser.utils.citation import resolve_citations
+
+# The parser version that started to read links
+LINKS_VERSION = 2
 
 THREADS = int(os.environ.get("PARSE_THREADS", -1))
 SITE = "https://uscode.house.gov"
@@ -202,6 +207,7 @@ def make_content_rows(
             "section_display": content.display,
             "heading": content.heading,
             "content_str": resolve_citations(content.text, title_number),
+            "links": content.links or None,
             "order_number": order,
         }
     )
@@ -219,6 +225,7 @@ def make_note_rows(notes: List[Note], common: dict) -> List[dict]:
             "note_type": note.note_type,
             "heading": note.heading,
             "content_str": note.text,
+            "links": note.links or None,
         }
         for order, note in enumerate(notes)
     ]
@@ -321,6 +328,136 @@ def get_title_number(name: str) -> str:
     return os.path.basename(name).split(".")[0].replace("usc", "")
 
 
+def add_title_links(xml: bytes, title_number: str, version_id: int) -> None:
+    """
+    Sets the links of a title that was imported by the parser before it read them, and
+    restores the letters that section numbers lost then, such as the b of 254b.
+    """
+    session = Session()
+    chapter = (
+        session.query(USCChapter)
+        .filter_by(short_title=title_number, version_id=version_id)
+        .one()
+    )
+    title = parse_title(xml)
+    sections = (
+        session.query(USCSection.usc_section_id, USCSection.usc_ident)
+        .filter_by(usc_chapter_id=chapter.usc_chapter_id, version_id=version_id)
+        .order_by(USCSection.usc_section_id)
+        .all()
+    )
+    parsed = list(title.walk())
+    if [x.usc_ident for x in sections] != [x.ident for x in parsed]:
+        raise ValueError("The sections don't match those that were imported")
+
+    content_ids = defaultdict(list)
+    query = (
+        session.query(
+            USCContent.usc_content_id, USCContent.usc_section_id, USCContent.usc_ident
+        )
+        .join(USCSection, USCSection.usc_section_id == USCContent.usc_section_id)
+        .filter(
+            USCSection.usc_chapter_id == chapter.usc_chapter_id,
+            USCContent.version_id == version_id,
+        )
+        .order_by(USCContent.usc_content_id)
+    )
+    for row in query:
+        content_ids[row.usc_section_id].append((row.usc_content_id, row.usc_ident))
+    # A bill's changes were worked out from this text, so it has to stay as it was
+    changed_by_bills = {
+        x
+        for x, in session.query(USCContentDiff.usc_content_id).filter_by(
+            usc_chapter_id=chapter.usc_chapter_id
+        )
+    }
+    note_ids = defaultdict(list)
+    query = (
+        session.query(USCNote.usc_note_id, USCNote.usc_section_id)
+        .filter_by(usc_chapter_id=chapter.usc_chapter_id, version_id=version_id)
+        .order_by(USCNote.order_number)
+    )
+    for row in query:
+        note_ids[row.usc_section_id].append(row.usc_note_id)
+
+    content_updates = []
+    note_updates = []
+
+    def add_notes(notes: List[Note], section_id: Optional[int]) -> None:
+        stored = note_ids[section_id]
+        if len(stored) != len(notes):
+            raise ValueError("The notes don't match those that were imported")
+        note_updates.extend(
+            {"usc_note_id": x, "links": y.links}
+            for x, y in zip(stored, notes)
+            if y.links
+        )
+
+    add_notes(title.notes, None)
+    for row, section in zip(sections, parsed):
+        add_notes(section.notes, row.usc_section_id)
+        rows: List[dict] = []
+        if section.content:
+            make_content_rows(section.content, title_number, {}, 0, rows)
+        stored = content_ids[row.usc_section_id]
+        if [x[1] for x in stored] != [x["usc_ident"] for x in rows]:
+            raise ValueError(f"The content of {section.ident} doesn't match")
+        content_updates.extend(
+            {
+                "usc_content_id": x[0],
+                "content_str": to_ascii(y["content_str"]),
+                "links": y["links"],
+            }
+            for x, y in zip(stored, rows)
+            if x[0] not in changed_by_bills
+        )
+    session.bulk_update_mappings(USCContent, content_updates)
+    session.bulk_update_mappings(USCNote, note_updates)
+    session.commit()
+
+
+def try_add_title_links(path: str, name: str, version_id: int) -> Optional[str]:
+    """Runs in a worker process. Returns what went wrong, if anything."""
+    try:
+        with zipfile.ZipFile(path) as zip_file:
+            xml = zip_file.read(name)
+        add_title_links(xml, get_title_number(name), version_id)
+    except Exception:
+        Session().rollback()
+        return f"{name}: {traceback.format_exc()}"
+    return None
+
+
+def get_xml_files(path: str) -> List[str]:
+    with zipfile.ZipFile(path) as zip_file:
+        files = [x for x in zip_file.infolist() if x.filename.endswith(".xml")]
+    if not files:
+        raise RuntimeError(f"{path} has no XML files")
+    # The largest first, so that they aren't what is left at the end
+    files.sort(key=lambda x: x.file_size, reverse=True)
+    return [x.filename for x in files]
+
+
+def add_release_links(point: ReleasePoint) -> None:
+    """
+    Upgrades a release that parser version 1 imported, without removing anything, so
+    that it also works for releases that bills are compared with.
+    """
+    session = Session()
+    release = session.query(USCRelease).filter_by(release_point=str(point)).one()
+    path = download_release(point)
+    version_id = release.version_id
+    results = Parallel(n_jobs=THREADS, verbose=5, backend="loky")(
+        delayed(try_add_title_links)(path, x, version_id) for x in get_xml_files(path)
+    )
+    errors = [x for x in results if x]
+    if errors:
+        raise RuntimeError(f"{len(errors)} titles failed\n" + "\n".join(errors))
+    release.parser_version = LINKS_VERSION
+    session.commit()
+    print(f"Added the links of {point}")
+
+
 def clear_release(session, release: USCRelease) -> None:
     """Removes the content of a release, so that it can be imported again"""
     bills = (
@@ -369,14 +506,9 @@ def import_release(point: ReleasePoint, *, replace: bool = False) -> None:
     session.commit()
     release_ids = release.to_dict()
 
-    with zipfile.ZipFile(path) as zip_file:
-        files = [x for x in zip_file.infolist() if x.filename.endswith(".xml")]
-    if not files:
-        raise RuntimeError(f"{path} has no XML files")
-    # The largest first, so that they aren't what is left at the end
-    files.sort(key=lambda x: x.file_size, reverse=True)
+    files = get_xml_files(path)
     results = Parallel(n_jobs=THREADS, verbose=5, backend="loky")(
-        delayed(try_import_title)(path, x.filename, release_ids) for x in files
+        delayed(try_import_title)(path, x, release_ids) for x in files
     )
     errors = [x for x in results if x]
     if errors:
@@ -388,7 +520,18 @@ def import_release(point: ReleasePoint, *, replace: bool = False) -> None:
     print(f"Imported {point}")
 
 
-def run(points: List[ReleasePoint], *, replace: bool = False) -> bool:
+def releases_without_links() -> List[ReleasePoint]:
+    query = Session().query(USCRelease.release_point)
+    query = query.filter(
+        USCRelease.completed_at.isnot(None),
+        USCRelease.parser_version == LINKS_VERSION - 1,
+    )
+    return sorted((ReleasePoint.parse(x) for x, in query), key=lambda x: x.order)
+
+
+def run(
+    points: List[ReleasePoint], *, replace: bool = False, links_only: bool = False
+) -> bool:
     """Imports the releases, and returns whether all of them succeeded"""
     with engine.connect() as connection:
         # Another import would take the release in progress for an interrupted one
@@ -401,7 +544,10 @@ def run(points: List[ReleasePoint], *, replace: bool = False) -> bool:
         failed = []
         for point in points:
             try:
-                import_release(point, replace=replace)
+                if links_only:
+                    add_release_links(point)
+                else:
+                    import_release(point, replace=replace)
             except Exception as error:
                 Session().rollback()
                 print(f"{point} failed: {error}", file=sys.stderr)
@@ -447,6 +593,11 @@ def main() -> None:
         "--all", action="store_true", help="import every release that isn't yet"
     )
     action.add_argument(
+        "--add-links",
+        action="store_true",
+        help="add links to releases that were imported without them",
+    )
+    action.add_argument(
         "--release", nargs="+", type=ReleasePoint.parse, help="such as 119-162not155"
     )
     parser.add_argument(
@@ -460,6 +611,8 @@ def main() -> None:
         print_releases()
     elif args.download_only:
         sys.exit(not download_all(list_releases()))
+    elif args.add_links:
+        sys.exit(not run(releases_without_links(), links_only=True))
     else:
         points = args.release or list_releases()
         sys.exit(not run(points, replace=args.replace))

@@ -13,14 +13,14 @@ import hashlib
 import re
 from collections import Counter
 from dataclasses import dataclass, field
-from typing import Iterator, List, Optional
+from typing import Callable, Iterator, List, Optional, Tuple
 
 from lxml import etree
 from unidecode import unidecode  # GPLV2
 
 # Increase this when the same XML would be stored differently than before. Releases are
 # only comparable when they were read by the same version.
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 
 SECTION_TAGS = {"section", "courtRule", "reorganizationPlan"}
 CONTAINER_TAGS = {
@@ -60,6 +60,16 @@ BLOCK_TAGS = {"p", "note", "heading", "content", "chapeau", "continuation", "pro
 BLOCK_TAGS |= {"table", "tr", "br", "signature", "level"} | CONTENT_TAGS
 CELL_TAGS = {"td", "th", "name", "role"}
 
+# References to other parts of the US Code are linked. Those to public laws, the
+# Statutes at Large and acts are not, there is nothing here to link them to.
+LINKED_PREFIX = "/us/usc/"
+# Marks a reference within text as LINK_START href LINK_TEXT text LINK_END
+LINK_START, LINK_TEXT, LINK_END = "\x01", "\x02", "\x03"
+LINK_MARKS = re.compile(f"{LINK_START}([^{LINK_TEXT}]*){LINK_TEXT}|{LINK_END}")
+
+# Where a reference starts and ends in the text, and the identifier it refers to
+Link = Tuple[int, int, str]
+
 
 class UnknownElement(ValueError):
     pass
@@ -70,6 +80,7 @@ class Note:
     note_type: str
     heading: Optional[str]
     text: str
+    links: List[Link] = field(default_factory=list)
 
 
 @dataclass
@@ -82,6 +93,8 @@ class Content:
     heading: Optional[str]
     text: str
     children: List["Content"] = field(default_factory=list)
+    # Positions are in to_ascii(text), which is how content is stored
+    links: List[Link] = field(default_factory=list)
 
 
 @dataclass
@@ -159,10 +172,13 @@ def is_footnote(elem: etree._Element) -> bool:
     )
 
 
-def get_text(elem: Optional[etree._Element], separator: str = " ") -> str:
+def get_text(
+    elem: Optional[etree._Element], separator: str = " ", links: bool = False
+) -> str:
     """
     The element's text, with the separator between paragraphs and other blocks.
-    Footnotes are left out, find_footnotes returns those.
+    Footnotes are left out, find_footnotes returns those. With links, references are
+    marked for split_links to take out.
     """
     if elem is None:
         return ""
@@ -177,13 +193,59 @@ def get_text(elem: Optional[etree._Element], separator: str = " ") -> str:
                     "\x00" if tag in BLOCK_TAGS else " " if tag in CELL_TAGS else ""
                 )
                 parts.append(around)
-                visit(child)
+                href = child.get("href", "") if links and tag == "ref" else ""
+                marked = href.startswith(LINKED_PREFIX) and "".join(child.itertext())
+                if marked and marked.strip():
+                    parts.append(f"{LINK_START}{to_ascii(href)}{LINK_TEXT}")
+                    visit(child)
+                    parts.append(LINK_END)
+                else:
+                    visit(child)
                 parts.append(around)
             parts.append(re.sub(r"\s+", " ", child.tail or ""))
 
     visit(elem)
     blocks = [re.sub(" +", " ", x).strip() for x in "".join(parts).split("\x00")]
     return separator.join(x for x in blocks if x)
+
+
+def split_links(
+    marked: str, stored_as: Callable[[str], str] = str
+) -> Tuple[str, List[Link]]:
+    """
+    Takes the references out of text from get_text. Returns the text as it would have
+    been without them, and where they are in stored_as(text).
+    """
+    if LINK_END not in marked:
+        return marked, []
+    text = ""
+    spans = []
+    start, href, position = 0, "", 0
+    for match in [*LINK_MARKS.finditer(marked), None]:
+        piece = marked[position : match.start() if match else len(marked)]
+        # A mark can separate two spaces, which would otherwise have been one
+        if position and (not text or text[-1] in " \n"):
+            piece = piece.lstrip(" ")
+        text += piece
+        if match is None:
+            break
+        position = match.end()
+        if match[1] is not None:
+            start, href = len(text), match[1]
+        else:
+            spans.append((start, len(text), href))
+    if marked.endswith(LINK_END):
+        text = text.rstrip(" ")
+
+    links = []
+    for start, end, href in spans:
+        covered = text[start:end]
+        start += len(covered) - len(covered.lstrip())
+        covered = covered.strip()
+        if covered:
+            begin = len(stored_as(text[:start]))
+            links.append((begin, begin + len(stored_as(covered)), href))
+    return text, links
 
 
 def find_child(elem: etree._Element, *tags: str) -> Optional[etree._Element]:
@@ -224,26 +286,30 @@ def parse_notes(elem: etree._Element) -> List[Note]:
                 raise UnknownElement(f"<{local_tag(child)}> in <notes>")
         return result
     heading = find_child(elem, "heading") if tag == "note" else None
-    text = get_text(elem, "\n")
+    text, links = split_links(get_text(elem, "\n", links=True))
     heading_text = get_text(heading) or None
     if heading_text:
-        text = text.removeprefix(heading_text).strip()
+        rest = text.removeprefix(heading_text).strip()
+        cut = text.find(rest)
+        links = [(x - cut, y - cut, href) for x, y, href in links if x >= cut]
+        text = rest
     # This one is different in every release, without anything having changed
     if text.startswith("Current through "):
         return []
     note_type = "sourceCredit" if tag == "sourceCredit" else elem.get("topic")
     footnotes = find_footnotes(elem)
-    return [Note(note_type or "note", heading_text, text), *footnotes]
+    return [Note(note_type or "note", heading_text, text, links), *footnotes]
 
 
 def find_footnotes(elem: Optional[etree._Element]) -> List[Note]:
     if elem is None:
         return []
-    return [
-        Note("footnote", None, get_text(x))
-        for x in elem.iter("{*}note")
-        if is_footnote(x)
-    ]
+    result = []
+    for child in elem.iter("{*}note"):
+        if is_footnote(child):
+            text, links = split_links(get_text(child, links=True))
+            result.append(Note("footnote", None, text, links))
+    return result
 
 
 def parse_content(
@@ -259,11 +325,12 @@ def parse_content(
     for child in elem:
         tag = local_tag(child)
         if tag in TEXT_TAGS and not children:
-            texts.append(get_text(child))
+            texts.append(get_text(child, links=True))
             notes.extend(find_footnotes(child))
         elif tag in TEXT_TAGS | FOLLOWING_TEXT_TAGS:
             following[tag] += 1
             suffix = f"-{following[tag]}" if following[tag] > 1 else ""
+            text, links = split_links(get_text(child, links=True), to_ascii)
             children.append(
                 Content(
                     tag=child.tag,
@@ -272,7 +339,8 @@ def parse_content(
                     number=None,
                     display=None,
                     heading=None,
-                    text=get_text(child),
+                    text=text,
+                    links=links,
                 )
             )
             notes.extend(find_footnotes(child))
@@ -283,6 +351,7 @@ def parse_content(
             notes.extend(parse_notes(child))
         elif tag and tag not in IGNORED_TAGS:
             raise UnknownElement(f"<{tag}> in {ident}")
+    text, links = split_links(to_ascii(" ".join(x for x in texts if x)))
     return Content(
         tag=elem.tag,
         ident=ident,
@@ -290,8 +359,9 @@ def parse_content(
         number=to_ascii(num.get("value")) if num is not None else None,
         display=get_text(num) or None,
         heading=to_ascii(get_text(heading)) if heading is not None else None,
-        text=to_ascii(" ".join(x for x in texts if x)),
+        text=text,
         children=children,
+        links=links,
     )
 
 

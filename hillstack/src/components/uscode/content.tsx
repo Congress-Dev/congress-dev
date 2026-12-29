@@ -1,16 +1,25 @@
 import { Box, Typography } from '@mui/material';
 import { formatUSCodeText } from '~/utils/uscode';
+import { USCodeText } from './linkedText';
 
 interface ContentRow {
 	usc_content_id: number;
 	parent_id: number | null;
 	section_display: string | null;
 	heading: string | null;
+	usc_ident: string | null;
 	content_str: string | null;
+	links: unknown;
 }
 
 /** The text of a section. Rows have to be in document order, parents first. */
-export function USCodeContent({ rows }: { rows: ContentRow[] }) {
+export function USCodeContent({
+	rows,
+	release,
+}: {
+	rows: ContentRow[];
+	release: string;
+}) {
 	const depths = new Map<number, number>();
 	return rows.map((row) => {
 		const parentDepth = depths.get(row.parent_id ?? -1);
@@ -27,8 +36,11 @@ export function USCodeContent({ rows }: { rows: ContentRow[] }) {
 		return (
 			<Typography
 				component='div'
+				// References to part of a section scroll here
+				id={row.usc_ident ?? undefined}
 				key={row.usc_content_id}
 				sx={{
+					scrollMarginTop: 80,
 					ml: { xs: indent * 1.5, md: indent * 3 },
 					mb: 1,
 					overflowWrap: 'anywhere',
@@ -40,7 +52,11 @@ export function USCodeContent({ rows }: { rows: ContentRow[] }) {
 						{`${display} ${heading}`.trim()}
 					</Box>
 				)}
-				{text}
+				<USCodeText
+					links={row.links}
+					release={release}
+					text={row.content_str}
+				/>
 			</Typography>
 		);
 	});
