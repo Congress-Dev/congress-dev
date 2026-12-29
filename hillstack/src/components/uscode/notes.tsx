@@ -88,6 +88,12 @@ export function USCodeNotes({
 							>
 								<AccordionSummary
 									expandIcon={<ExpandMoreIcon />}
+									// Lets the title shrink, to be cut off with an ellipsis
+									sx={{
+										'& .MuiAccordionSummary-content': {
+											minWidth: 0,
+										},
+									}}
 								>
 									<Typography noWrap variant='body2'>
 										{note.heading ??
