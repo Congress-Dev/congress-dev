@@ -14,8 +14,6 @@ from congress_db.models import (
     USCSection,
     Version,
 )
-from congress_fastapi.app import app
-from congress_fastapi.handlers import uscode
 from congress_parser.prompt_runners.utils import (
     get_usc_content_by_parent_and_id,
     print_clause,
@@ -92,6 +90,11 @@ def add_release(session, law_number, text, completed=True):
 @pytest.fixture
 def get(session, monkeypatch):
     """Requests a path from the app, connected to the temporary schema of the session"""
+    # Not at the top, because chromadb can't be imported where sqlite is too old, such as
+    # on the CI runner. The other test here doesn't need it.
+    from congress_fastapi.app import app
+    from congress_fastapi.handlers import uscode
+
     schema = session.execute("SELECT current_schema()").scalar()
 
     async def request(path):
