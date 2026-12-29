@@ -19,7 +19,7 @@ DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 TABLES = """
     version congress legislation legislation_version legislation_content
     legislation_action_parse legislation_sponsorship legislator
-    usc_release usc_chapter usc_section usc_content usc_content_diff
+    usc_release usc_chapter usc_section usc_content usc_content_diff usc_note
 """.split()
 
 

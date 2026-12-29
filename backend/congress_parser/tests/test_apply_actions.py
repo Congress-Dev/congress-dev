@@ -4,6 +4,7 @@ End to end tests for actions/parser.py and the bill import, against a real datab
 """
 
 import pytest
+from sqlalchemy import func
 
 import congress_parser.actions.parser as action_parser
 import congress_parser.run_through as run_through
@@ -283,6 +284,35 @@ def test_insert_at_end(code):
     assert code.contents[f"{SECTION}/d/2"].order_number == 1
 
 
+@pytest.mark.parametrize(
+    "path, order, expected",
+    [("", 3, {"d": 3, "e": 3}), ("/a", 0, {"d": 0, "e": 0})],
+)
+def test_insert_at_end_goes_before_the_text_that_follows(code, path, order, expected):
+    parent = code.session.query(USCContent).filter_by(usc_ident=SECTION + path).one()
+    code.add(
+        USCContent(
+            usc_ident=f"{SECTION}{path}/continuation",
+            content_type="{http://xml.house.gov/schemas/uslm/1.0}continuation",
+            content_str="This applies to all of the above.",
+            parent_id=parent.usc_content_id,
+            order_number=order,
+            usc_section_id=parent.usc_section_id,
+            version_id=parent.version_id,
+        )
+    )
+    where = " in subsection (a)," if path else ""
+    code.apply(
+        clause(
+            f"Section 5 of the X Act (42 U.S.C. 10) is amended{where} by adding at the end the following:",
+            quoted(new("(d)", "Text d."), new("(e)", "Text e.")),
+        )
+    )
+    # The views put changed content first in a tie
+    orders = {x: code.contents[f"{SECTION}{path}/{x}"].order_number for x in expected}
+    assert orders == expected
+
+
 def test_insert_in_the_middle(code):
     diffs = code.apply(
         clause(
@@ -390,7 +420,12 @@ def import_bill(session, monkeypatch):
     version = Version()
     session.add(version)
     session.flush()
-    session.add_all([USCRelease(version_id=version.version_id), Congress(session_number=119)])
+    session.add_all(
+        [
+            USCRelease(version_id=version.version_id, completed_at=func.now()),
+            Congress(session_number=119),
+        ]
+    )
     session.commit()
     monkeypatch.setattr(run_through, "Session", lambda: session)
     monkeypatch.setattr(run_through, "init_session", lambda: None)

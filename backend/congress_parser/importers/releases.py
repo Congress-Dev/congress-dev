@@ -1,464 +1,472 @@
 """
-US Code XML release point importer.
+Imports US Code releases from uscode.house.gov.
 
-Downloads and parses US Code XML releases from uscode.house.gov. The US Code
-is published as a set of XML files (one per title, e.g. usc01.xml through usc54.xml)
-packaged in ZIP archives at periodic "release points" tied to Public Law numbers.
+The US Code is republished after most Public Laws. Each release point is a zip with an
+XML file for every title, named after the last law in it: 119-162not155 has everything up
+to Public Law 119-162, except for 119-155.
 
-US Code XML structure (USLM schema, simplified):
-    <uscDoc>
-        <title identifier="/us/usc/t42">
-            <chapter identifier="/us/usc/t42/ch7">
-                <subchapter identifier="/us/usc/t42/ch7/schXVIII">
-                    <section id="GUID" identifier="/us/usc/t42/s1395">
-                        <num value="1395">§1395.</num>
-                        <heading>Prohibition against...</heading>
-                        <content>Full text...</content>
-                        <subsection id="GUID" identifier="/us/usc/t42/s1395/a">
-                            ...
-                        </subsection>
-                    </section>
-                </subchapter>
-            </chapter>
-        </title>
-    </uscDoc>
+    python3 -m congress_parser.importers.releases --list
+    python3 -m congress_parser.importers.releases --download-only
+    python3 -m congress_parser.importers.releases --all
+    python3 -m congress_parser.importers.releases --release 119-154 [--replace]
 
-Key attributes on elements:
-    - identifier: Hierarchical path (e.g. "/us/usc/t42/s1395/a/1")
-    - id: Unique GUID for the element
-    - value: Display number on <num> elements (e.g. "1395")
+--all imports what isn't in the database yet, oldest first, so it can be repeated to
+continue after a failure and to pick up new releases. Every release is imported in full.
+Sections have hashes of their text, for comparing releases and for finding what is the
+same in several of them. See uscode_parser.py for how the XML is read.
 
-Pipeline:
-    1. Scrape uscode.house.gov/download/priorreleasepoints.htm for release URLs
-    2. Download ZIP archive for each release point
-    3. For each title XML in the ZIP, parse the hierarchy into USCSection/USCContent
-    4. Store in database with version tracking for diff computation
+The archives are kept in USC_ARCHIVE_DIR ("usc" by default), because the site has removed
+older ones before. With those, a release can always be imported again.
 """
 
 import argparse
-import re
-import string
 import os
-from unidecode import unidecode  # GPLV2
+import re
+import sys
+import traceback
 import zipfile
-from datetime import datetime
-from congress_parser.importers.bills import download_path
-from congress_parser.utils.citation import resolve_citations
-from joblib import Parallel, delayed
-from lxml import etree, html
+from dataclasses import dataclass
+from datetime import date, datetime
+from typing import Dict, List, Optional, Tuple
+
 import requests
-from sqlalchemy import func
-from congress_db.session import Session
+from joblib import Parallel, delayed
+from lxml import html
+from sqlalchemy import func, text
+
 from congress_db.models import (
     USCChapter,
     USCContent,
+    USCNote,
     USCRelease,
     USCSection,
     Version,
 )
+from congress_db.session import Session, engine
+from congress_parser.importers.uscode_parser import (
+    PARSER_VERSION,
+    Content,
+    Note,
+    Section,
+    parse_title,
+    to_ascii,
+)
+from congress_parser.utils.citation import resolve_citations
 
 THREADS = int(os.environ.get("PARSE_THREADS", -1))
-DOWNLOAD_BASE = "https://uscode.house.gov/download/{}"
-RELEASE_POINTS = "https://uscode.house.gov/download/priorreleasepoints.htm"
+SITE = "https://uscode.house.gov"
+CURRENT_PAGE = f"{SITE}/download.html"
+PRIOR_PAGE = f"{SITE}/priorreleasepoints.html"
 
-ribber = string.ascii_letters + string.digits
+# Releases that could still be downloaded in December 2026, though not all were listed
+KNOWN_RELEASES = """
+    119-73not60 119-73 119-83 119-84 119-87 119-88 119-90 119-93 119-94 119-95 119-99
+    119-100 119-102not101 119-102 119-103 119-108 119-110 119-111 119-117 119-118
+    119-120 119-121 119-124 119-134 119-136 119-138 119-142 119-149 119-154
+    119-162not155
+""".split()
 
-def main():
-    parser = argparse.ArgumentParser(description="Process release points.")
-    parser.add_argument(
-        "--release-point",
-        type=str,
-        help="URL of the zip file to process a single release point",
+# Any number that is only used for this
+IMPORT_LOCK = 30119
+
+
+@dataclass(frozen=True)
+class ReleasePoint:
+    congress: int
+    law_number: int
+    excluded: Tuple[str, ...] = ()
+
+    @classmethod
+    def parse(cls, name: str) -> "ReleasePoint":
+        match = re.fullmatch(r"(\d+)-(\d+)((?:not\d+)*)", name)
+        if match is None:
+            raise ValueError(f"{name} is not a release point, such as 119-162not155")
+        return cls(
+            int(match[1]), int(match[2]), tuple(re.findall(r"not(\d+)", match[3]))
+        )
+
+    def __str__(self) -> str:
+        excluded = "".join(f"not{x}" for x in self.excluded)
+        return f"{self.congress}-{self.law_number}{excluded}"
+
+    @property
+    def order(self) -> tuple:
+        # Oldest first. 119-73not60 is before 119-73, which has more in it.
+        return self.congress, self.law_number, -len(str(self))
+
+    @property
+    def title(self) -> str:
+        title = f"Public Law {self.congress}-{self.law_number}"
+        if self.excluded:
+            laws = ", ".join(f"{self.congress}-{x}" for x in self.excluded)
+            title += f", except {laws}"
+        return title
+
+    @property
+    def file_name(self) -> str:
+        return f"xml_uscAll@{self}.zip"
+
+    @property
+    def url(self) -> str:
+        folder = str(self).replace("-", "/", 1)
+        return f"{SITE}/download/releasepoints/us/pl/{folder}/{self.file_name}"
+
+    @property
+    def page(self) -> str:
+        return f"{SITE}/download/{self}.html"
+
+
+def fetch(url: str) -> str:
+    response = requests.get(url, timeout=60)
+    if response.status_code != 200:
+        raise RuntimeError(f"{url} returned {response.status_code}")
+    return response.content.decode("utf-8", "replace")
+
+
+def find_current(page: str) -> ReleasePoint:
+    match = re.search(r"xml_uscAll@([\dnot-]+)\.zip", page)
+    if match is None:
+        raise RuntimeError(f"{CURRENT_PAGE} has no link to the current release")
+    return ReleasePoint.parse(match[1])
+
+
+def list_releases() -> List[ReleasePoint]:
+    """Every release that is known, oldest first"""
+    found = {ReleasePoint.parse(x) for x in KNOWN_RELEASES}
+    found.add(find_current(fetch(CURRENT_PAGE)))
+    links = html.fromstring(fetch(PRIOR_PAGE)).xpath("//a/@href")
+    names = [re.search(r"download/(\d+-\d+(?:not\d+)*)\.html$", x) for x in links]
+    prior = {ReleasePoint.parse(x[1]) for x in names if x}
+    if not prior:
+        # Otherwise new releases would be missed without anyone noticing
+        raise RuntimeError(f"{PRIOR_PAGE} lists no releases, it may have changed")
+    return sorted(found | prior, key=lambda x: x.order)
+
+
+def get_release_date(release: ReleasePoint) -> date:
+    page = fetch(CURRENT_PAGE)
+    if find_current(page) != release:
+        page = fetch(release.page)
+    # The top of every page has the date of the current release, but not in these words
+    match = re.search(
+        r"All files are current through Public Law [^(<]*\((\w+ \d+, \d+)\)", page
     )
-    args = parser.parse_args()
-
-    if args.release_point:
-        process_single_release_point(args.release_point)
-    else:
-        process_all_release_points()
+    if match is None:
+        raise RuntimeError(f"Could not find the date of release {release}")
+    return datetime.strptime(match[1], "%B %d, %Y").date()
 
 
-def open_usc(file_str):
+def download_release(release: ReleasePoint) -> str:
+    """Returns the path of the archive, which is only downloaded if it isn't there"""
+    folder = os.environ.get("USC_ARCHIVE_DIR", "usc")
+    os.makedirs(folder, exist_ok=True)
+    path = os.path.join(folder, release.file_name)
+    if os.path.exists(path):
+        return path
+    print(f"Downloading {release.url}")
+    # Another process may be downloading the same one
+    partial = f"{path}.{os.getpid()}.part"
+    with requests.get(release.url, stream=True, timeout=60) as response:
+        if response.status_code != 200:
+            raise RuntimeError(f"{release.url} returned {response.status_code}")
+        with open(partial, "wb") as file:
+            for chunk in response.iter_content(1 << 20):
+                file.write(chunk)
+    with zipfile.ZipFile(partial) as zip_file:
+        broken = zip_file.testzip()
+    if broken:
+        raise RuntimeError(f"{broken} in {release.url} is damaged")
+    os.replace(partial, path)
+    return path
+
+
+def reserve_ids(session, column, count: int) -> List[int]:
+    """Takes ids from the column's sequence, to refer to rows before inserting them"""
+    sequence = f"{column.table.name}_{column.name}_seq"
+    query = text("SELECT nextval(:sequence) FROM generate_series(1, :count)")
+    return list(session.execute(query, {"sequence": sequence, "count": count}).scalars())
+
+
+def make_content_rows(
+    content: Content, title_number: str, common: dict, order: int, rows: List[dict]
+) -> None:
+    """Adds rows in document order. Until they have ids, parent_id is an index."""
+    index = len(rows)
+    rows.append(
+        {
+            **common,
+            "content_type": content.tag,
+            "usc_guid": content.guid,
+            "usc_ident": content.ident,
+            "number": content.number,
+            "section_display": content.display,
+            "heading": content.heading,
+            "content_str": resolve_citations(content.text, title_number),
+            "order_number": order,
+        }
+    )
+    for child_order, child in enumerate(content.children):
+        make_content_rows(
+            child, title_number, {**common, "parent_id": index}, child_order, rows
+        )
+
+
+def make_note_rows(notes: List[Note], common: dict) -> List[dict]:
+    return [
+        {
+            **common,
+            "order_number": order,
+            "note_type": note.note_type,
+            "heading": note.heading,
+            "content_str": note.text,
+        }
+        for order, note in enumerate(notes)
+    ]
+
+
+def import_title(xml: bytes, title_number: str, release: Dict[str, int]) -> None:
     """
-    Parses a US Code title XML string and builds a lookup dictionary mapping
-    each element's 'identifier' attribute to its lxml Element.
-
-    Returns:
-        tuple: (lookup_dict, elements_list) where lookup_dict maps identifiers
-               like "/us/usc/t42/s1395" to Elements, and elements_list is the
-               ordered list of all identified elements for sequential iteration.
-    """
-    lookup = {}
-    usc_root = etree.fromstring(file_str)
-    lookup["root"] = usc_root
-    ids = usc_root.xpath("//*[@identifier]")
-    for id in ids:
-        lookup[id.attrib["identifier"]] = id
-    return lookup, ids
-
-
-def unidecode_str(input_str: str) -> str:
-    return unidecode(input_str or "").replace("--", "-")
-
-def get_number(ident: str) -> float:
-    """
-    Converts a usc_ident into a number that is supposed to impart some implicit order
+    Stores a title in one transaction, unless it is already there.
 
     Args:
-        ident (str): The usc ident
-
-    Returns:
-        float: The supposed order
-    """
-    ident = unidecode_str(ident)
-    if "..." in ident:
-        ident = ident.split("...")[0]
-    result = re.search(
-        r"^(\d*)([a-z]*)\s?(?:\-?t?o?(?:\.\.\.)?\.?)\s?(\d*)([a-z]*)$",
-        ident,
-        re.IGNORECASE,
-    )
-    grps = None
-    try:
-        grps = result.groups()
-        tot = float(grps[0])
-        subtot = 0
-        if grps[1] != "":
-            for i in grps[1]:
-                subtot += ribber.index(i) / len(ribber)
-        if grps[2] != "":
-            subtot += float(grps[2]) / 100
-        if grps[3] != "":
-            subtot += (ribber.index(grps[3]) / len(ribber)) / 1000
-        return tot
-    except Exception as e:
-        print(e)
-        print("failed on ", ident, grps)
-        return 0
-
-
-def import_title(chapter_file, chapter_number, version_string, release: USCRelease):
-    """
-    Parses a single US Code title XML file and stores its hierarchical content.
-
-    The USLM XML uses a nested structure where organizational elements (chapter,
-    subchapter, part, etc.) contain sections, which in turn contain subsections,
-    paragraphs, and subparagraphs. This function:
-
-    1. Creates a USCChapter record for the title
-    2. Iterates over all elements with 'identifier' attributes
-    3. Creates USCSection records for organizational levels (chapter, subchapter, etc.)
-    4. For leaf sections (identifier depth = 5, e.g. /us/usc/tXX/sYYY), recursively
-       creates USCContent records for all nested content
-
-    Args:
-        chapter_file: Raw bytes of the XML file
-        chapter_number: Title number string (e.g. "42")
-        version_string: Version label (unused, kept for compatibility)
-        release: Dict with usc_release_id and version_id for DB foreign keys
+        xml: Content of the file
+        title_number: As in the name of the file, such as 42 or 05A
+        release: usc_release_id and version_id
     """
     session = Session()
-    release_id = release["usc_release_id"]
+    version = {"version_id": release["version_id"]}
+    existing = session.query(USCChapter).filter_by(short_title=title_number, **version)
+    if existing.first():
+        print(f"Title {title_number} is already imported")
+        return
 
-    version_id = release["version_id"]
-
-    def recursive_content(section_id, content_id, search_element, order):
-        """
-        Recursively stores section content (subsections, paragraphs, etc.)
-        as USCContent records. Each USLM element with both 'id' and 'identifier'
-        attributes is a content node. Child layout mirrors bill XML:
-            [0] = <num> (display number)
-            [1] = <heading> (or <content>/<chapeau> if no heading)
-            [2] = <content>/<chapeau>/<notes> (body text, if heading present)
-        """
-        if "id" in search_element.attrib and "identifier" in search_element.attrib:
-            enum = search_element[0]
-            heading = search_element[1]
-            content_str = None
-            if len(search_element) > 2:
-                content_elem = search_element[2]
-                if (
-                    "content" in content_elem.tag
-                    or "chapeau" in content_elem.tag
-                    or "notes" in content_elem.tag
-                ):
-                    content_str = resolve_citations(
-                        " ".join(content_elem.itertext()).strip().replace("\n", " "),
-                        chapter_number,
-                    )
-            if "heading" in heading.tag:
-                content = USCContent(
-                    content_type=search_element.tag,
-                    usc_guid=search_element.attrib["id"],
-                    usc_ident=unidecode_str(search_element.attrib["identifier"]),
-                    number=unidecode_str(enum.attrib["value"]),
-                    section_display=enum.text,
-                    usc_section_id=section_id,
-                    parent_id=content_id,
-                    content_str=unidecode_str(content_str),
-                    order_number=order,
-                    heading=unidecode_str(heading.text),
-                    version_id=version_id,
-                )
-            else:
-                content_elem = heading
-                if (
-                    "content" in content_elem.tag
-                    or "chapeau" in content_elem.tag
-                    or "notes" in content_elem.tag
-                ):
-                    content_str = resolve_citations(
-                        " ".join(content_elem.itertext()).strip().replace("\n", " "),
-                        chapter_number,
-                    )
-                content = USCContent(
-                    content_type=search_element.tag,
-                    usc_guid=search_element.attrib["id"],
-                    usc_ident=unidecode_str(search_element.attrib["identifier"]),
-                    number=enum.attrib["value"],
-                    section_display=enum.text,
-                    usc_section_id=section_id,
-                    parent_id=content_id,
-                    content_str=unidecode_str(content_str),
-                    order_number=order,
-                    heading=None,
-                    version_id=version_id,
-                )
-            session.add(content)
-            session.flush()
-            order = 0
-            for elem in search_element:
-                if "id" in elem.attrib:
-                    recursive_content(section_id, content.usc_content_id, elem, order)
-                    order = order + 1
-
-    chapter_root, elements = open_usc(chapter_file)
-    for boi in chapter_root["root"].iter():
-        if "heading" in boi.tag:
-            title = boi.text
-            break
-    print(title)
-    existing = (
-        session.query(USCChapter)
-        .filter(USCChapter.version_id == version_id)
-        .filter(USCChapter.short_title == chapter_number)
-        .first()
-    )
-    if existing:
-        print(f"Chapter {chapter_number} alread imported for {version_id}")
-        return None
-    chap = USCChapter(
-        short_title=chapter_number,
-        long_title=title,
+    title = parse_title(xml)
+    chapter = USCChapter(
+        short_title=title_number,
+        long_title=title.name,
         document="usc",
-        version_id=version_id,
-        usc_release_id=release_id,
+        usc_release_id=release["usc_release_id"],
+        **version,
     )
-    session.add(chap)
+    session.add(chapter)
     session.flush()
-    sections = []
-    parents = {}
-    # Track elements whose children should be handled by recursive_content
-    # rather than top-level iteration.
-    is_handled = {}
-    current_parent = None
-    current_depth = 0
-    for elem in elements:
-        # Elements use namespaced tags like "{http://xml.house.gov/...}section"
-        # Strip the namespace to get the plain tag name
-        split_tag = elem.tag.split("}")[-1]
-        if split_tag in ["uscDoc", "title"]:
-            # Top-level container elements — skip, we process their children
-            continue
-        identifier = elem.attrib.get("identifier")
-        # Wrappers such as <level> don't always have an identifier, so look further up
-        parent_identifier = next(
-            (x.get("identifier") for x in elem.iterancestors() if x.get("identifier")),
-            None,
+    common = {**version, "usc_chapter_id": chapter.usc_chapter_id}
+
+    sections = list(title.walk())
+    ids = reserve_ids(session, USCSection.__table__.c.usc_section_id, len(sections))
+    id_of = {id(x): y for x, y in zip(sections, ids)}
+    parent_of = {id(y): id_of[id(x)] for x in sections for y in x.children}
+    section_rows = []
+    content_rows: List[dict] = []
+    note_rows = make_note_rows(title.notes, {**common, "usc_section_id": None})
+    for section in sections:
+        section_id = id_of[id(section)]
+        section_rows.append(
+            make_section_row(section, section_id, parent_of.get(id(section)), common)
         )
-        if parent_identifier in is_handled:
-            is_handled[identifier] = True
-            continue
-
-        # Organizational levels per the USLM schema — these become USCSection
-        # records that serve as containers in the hierarchy above individual sections
-        if split_tag in [
-            "chapter",
-            "subchapter",
-            "part",
-            "subpart",
-            "division",
-            "subdivision",
-            "article",
-            "subarticle",
-        ]:
-            if parent_identifier in parents:
-                current_depth = parents.get(parent_identifier).get("depth", 0) + 1
-            else:
-                current_depth = 0
-            enum = elem[0]
-            par_obj = USCSection(
-                usc_guid=elem.attrib["id"],
-                usc_ident=identifier,
-                number=unidecode_str(enum.attrib["value"]),
-                section_display=unidecode_str(enum.text),
-                heading=unidecode_str(elem[1].text),
-                version_id=version_id,
-                usc_chapter_id=chap.usc_chapter_id,
-                content_type=split_tag,
+        if section.content:
+            content_common = {**version, "usc_section_id": section_id, "parent_id": None}
+            make_content_rows(
+                section.content, title_number, content_common, 0, content_rows
             )
-            if parents.get(parent_identifier) is not None:
-                par_obj.parent_id = parents.get(parent_identifier)[
-                    "section"
-                ].usc_section_id
+        note_rows += make_note_rows(
+            section.notes, {**common, "usc_section_id": section_id}
+        )
 
-            parents[identifier] = {
-                "elem": elem,
-                "depth": current_depth,
-                "section": par_obj,
-            }
-            session.add(par_obj)
-            session.flush()
-            current_parent = identifier
-            current_depth += 1
-        else:
-            # Check if this is a leaf section (depth 5 = /us/usc/tXX/sYYY).
-            # These are the actual statute sections that contain subsections/text.
-            # Identifier starts with "s" but not "st" (to exclude subtitles).
-            chunks = identifier.split("/")
-            if len(chunks) == 5:
-                if chunks[-1][0] == "s" and chunks[-1][1] != "t":
-                    is_handled[identifier] = True
-                    enum = elem[0]
-                    sect_obj = USCSection(
-                        usc_guid=elem.attrib["id"],
-                        usc_ident=identifier,
-                        number=unidecode_str(enum.attrib["value"]),
-                        section_display=unidecode_str(enum.text),
-                        heading=unidecode_str(elem[1].text),
-                        version_id=version_id,
-                        usc_chapter_id=chap.usc_chapter_id,
-                        parent_id=parents.get(current_parent)["section"].usc_section_id,
-                        content_type=split_tag,
-                    )
-                    session.add(sect_obj)
-                    session.flush()
-                    recursive_content(sect_obj.usc_section_id, None, elem, 0)
+    ids = reserve_ids(session, USCContent.__table__.c.usc_content_id, len(content_rows))
+    for row, content_id in zip(content_rows, ids):
+        row["usc_content_id"] = content_id
+        if row["parent_id"] is not None:
+            row["parent_id"] = ids[row["parent_id"]]
+        row["content_str"] = to_ascii(row["content_str"])
+
+    session.bulk_insert_mappings(USCSection, section_rows)
+    session.bulk_insert_mappings(USCContent, content_rows)
+    session.bulk_insert_mappings(USCNote, note_rows)
     session.commit()
 
-def process_single_release_point(url, release=None):
-    zip_file_path = download_path(url)
-    with zipfile.ZipFile(zip_file_path) as zip_file:
-        if release is None:
-            session = Session()
-            new_version = Version(base_id=None)
-            session.add(new_version)
-            session.flush()
-            release = USCRelease(
-                short_title=zip_file_path.split("/")[-1].split(".")[0],
-                effective_date=datetime.now(),
-                long_title="",
-                version_id=new_version.version_id,
-            )
-            session.add(release)
-            session.commit()
-        files = zip_file.namelist()
-        files = sorted(
-            files, key=lambda x: get_number(x.split(".")[0].replace("usc", ""))
-        )
-        Parallel(n_jobs=THREADS, verbose=5, backend="loky")(
-            delayed(import_title)(
-                zip_file.open(file).read(),
-                file.split(".")[0].replace("usc", ""),
-                None,  # Assuming title is not needed for single release point
-                release.to_dict(),  # Assuming release_point.to_dict() is not needed for single release point
-            )
-            for file in files
-        )
+
+def make_section_row(
+    section: Section, section_id: int, parent_id: Optional[int], common: dict
+) -> dict:
+    return {
+        **common,
+        "usc_section_id": section_id,
+        "parent_id": parent_id,
+        "usc_guid": section.guid,
+        "usc_ident": section.ident,
+        "number": section.number,
+        "section_display": section.display,
+        "heading": section.heading,
+        "content_type": section.tag,
+        "content_hash": section.content_hash,
+        "notes_hash": section.notes_hash,
+        "occurrence": section.occurrence,
+    }
 
 
-def process_all_release_points():
-    """
-    Scrapes the USLM prior release points page for download links and
-    processes each release that isn't already in the database.
+def try_import_title(path: str, name: str, release: Dict[str, int]) -> Optional[str]:
+    """Runs in a worker process. Returns what went wrong, if anything."""
+    try:
+        with zipfile.ZipFile(path) as zip_file:
+            xml = zip_file.read(name)
+        import_title(xml, get_title_number(name), release)
+    except Exception:
+        Session().rollback()
+        return f"{name}: {traceback.format_exc()}"
+    return None
 
-    Release points are published around December 21 of even-numbered years,
-    corresponding to the end of each Congress. The ZIP filename contains the
-    Public Law number (e.g. xml_uscAll@117-328.zip).
-    """
-    release_points = []
-    response = requests.get(RELEASE_POINTS, timeout=60)
-    if response.status_code != 200:
+
+def get_title_number(name: str) -> str:
+    return os.path.basename(name).split(".")[0].replace("usc", "")
+
+
+def clear_release(session, release: USCRelease) -> None:
+    """Removes the content of a release, so that it can be imported again"""
+    bills = (
+        session.query(func.count(Version.version_id))
+        .filter(Version.base_id == release.version_id)
+        .scalar()
+    )
+    if bills:
         raise RuntimeError(
-            f"{RELEASE_POINTS} returned {response.status_code}. Look up the address of "
-            "a xml_uscAll zip on https://uscode.house.gov/download.html and pass it "
-            "with --release-point"
+            f"{release.short_title} can't be replaced, {bills} bill versions are "
+            "compared with it and their changes would be lost"
         )
-    tree = html.fromstring(response.content)
+    release.completed_at = None
+    for model in [USCNote, USCContent, USCSection, USCChapter]:
+        session.query(model).filter(model.version_id == release.version_id).delete(
+            synchronize_session=False
+        )
 
-    for year in range(2022, datetime.now().year, 2):
-        search_date = f"12/21/{year}"
-        links = tree.xpath(f'//a[contains(text(), "{search_date}")]/@href')
 
-        if len(links) > 0:
-            link = links[0].replace("usc-rp", "xml_uscAll").replace(".htm", ".zip")
-            zipPath = DOWNLOAD_BASE.format(link)
-            match = re.search(r"@(\d+)-(\d+)\.zip", link)
-
-            release_points.append(
-                {
-                    "date": search_date,
-                    "short_title": f"Public Law {match.group(1)}-{match.group(2)}",
-                    "long_title": "",
-                    "url": zipPath,
-                }
-            )
-
+def import_release(point: ReleasePoint, *, replace: bool = False) -> None:
     session = Session()
-    for rp in release_points:
-        existing_rp = (
-            session.query(USCRelease)
-            .filter(
-                USCRelease.short_title == rp.get("short_title"),
-                func.date(USCRelease.effective_date)
-                == datetime.strptime(rp.get("date"), "%m/%d/%Y"),
-            )
-            .all()
-        )
-        if len(existing_rp) > 0:
-            print("Already in DB - Skipping")
-            continue
-        new_version = Version(base_id=None)
-        session.add(new_version)
-        session.commit()
-        release_point = USCRelease(
-            short_title=rp.get("short_title"),
-            effective_date=datetime.strptime(rp.get("date"), "%m/%d/%Y"),
-            long_title=rp.get("long_title"),
-            version_id=new_version.version_id,
-        )
-        session.add(release_point)
-        session.commit()
-        zip_file_path = download_path(rp.get("url"))
-        with zipfile.ZipFile(zip_file_path) as zip_file:
-            files = zip_file.namelist()
+    release = session.query(USCRelease).filter_by(release_point=str(point)).first()
+    if release is not None and release.completed_at and not replace:
+        print(f"{point} is already imported")
+        return
 
-            files = sorted(
-                files, key=lambda x: get_number(x.split(".")[0].replace("usc", ""))
-            )
-            Parallel(n_jobs=THREADS, verbose=5, backend="loky")(
-                delayed(import_title)(
-                    zip_file.open(file).read(),
-                    file.split(".")[0].replace("usc", ""),
-                    rp.get("title"),
-                    release_point.to_dict(),
-                )
-                for file in files  # if "09" in file
-            )
+    path = download_release(point)
+    if release is None:
+        version = Version(base_id=None)
+        session.add(version)
+        session.flush()
+        release = USCRelease(
+            short_title=point.title,
+            long_title="",
+            release_point=str(point),
+            congress=point.congress,
+            law_number=point.law_number,
+            effective_date=get_release_date(point),
+            version_id=version.version_id,
+        )
+        session.add(release)
+    else:
+        print(f"Removing what was already imported of {point}")
+        clear_release(session, release)
+    release.parser_version = PARSER_VERSION
+    session.commit()
+    release_ids = release.to_dict()
+
+    with zipfile.ZipFile(path) as zip_file:
+        files = [x for x in zip_file.infolist() if x.filename.endswith(".xml")]
+    if not files:
+        raise RuntimeError(f"{path} has no XML files")
+    # The largest first, so that they aren't what is left at the end
+    files.sort(key=lambda x: x.file_size, reverse=True)
+    results = Parallel(n_jobs=THREADS, verbose=5, backend="loky")(
+        delayed(try_import_title)(path, x.filename, release_ids) for x in files
+    )
+    errors = [x for x in results if x]
+    if errors:
+        raise RuntimeError(
+            f"{len(errors)} of {len(files)} titles failed\n" + "\n".join(errors)
+        )
+    release.completed_at = func.now()
+    session.commit()
+    print(f"Imported {point}")
+
+
+def run(points: List[ReleasePoint], *, replace: bool = False) -> bool:
+    """Imports the releases, and returns whether all of them succeeded"""
+    with engine.connect() as connection:
+        # Another import would take the release in progress for an interrupted one
+        lock = connection.execute(
+            text("SELECT pg_try_advisory_lock(:key)"), {"key": IMPORT_LOCK}
+        )
+        if not lock.scalar():
+            print("Another import of releases is still running")
+            return False
+        failed = []
+        for point in points:
+            try:
+                import_release(point, replace=replace)
+            except Exception as error:
+                Session().rollback()
+                print(f"{point} failed: {error}", file=sys.stderr)
+                failed.append(str(point))
+        connection.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": IMPORT_LOCK})
+    if failed:
+        print(f"Not imported: {', '.join(failed)}", file=sys.stderr)
+    return not failed
+
+
+def print_releases() -> None:
+    session = Session()
+    stored = {x.release_point: x for x in session.query(USCRelease)}
+    for point in list_releases():
+        release = stored.get(str(point))
+        state = "not imported"
+        if release is not None:
+            state = "imported" if release.completed_at else "incomplete"
+        print(f"{str(point):16} {state}")
+
+
+def download_all(points: List[ReleasePoint]) -> bool:
+    success = True
+    for point in points:
+        try:
+            download_release(point)
+        except Exception as error:
+            print(f"{point} failed: {error}", file=sys.stderr)
+            success = False
+    return success
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Imports releases of the US Code")
+    action = parser.add_mutually_exclusive_group(required=True)
+    action.add_argument(
+        "--list", action="store_true", help="show the releases and which are imported"
+    )
+    action.add_argument(
+        "--download-only", action="store_true", help="only download every archive"
+    )
+    action.add_argument(
+        "--all", action="store_true", help="import every release that isn't yet"
+    )
+    action.add_argument(
+        "--release", nargs="+", type=ReleasePoint.parse, help="such as 119-162not155"
+    )
+    parser.add_argument(
+        "--replace", action="store_true", help="import the --release again"
+    )
+    args = parser.parse_args()
+    if args.replace and not args.release:
+        parser.error("--replace needs --release")
+
+    if args.list:
+        print_releases()
+    elif args.download_only:
+        sys.exit(not download_all(list_releases()))
+    else:
+        points = args.release or list_releases()
+        sys.exit(not run(points, replace=args.replace))
 
 
 if __name__ == "__main__":
-    # Workers can only load import_title from an importable module, not from __main__
+    # Workers can only load try_import_title from an importable module, not __main__
     from congress_parser.importers import releases
 
     releases.main()

@@ -80,7 +80,7 @@ uvicorn congress_fastapi.app:app --host 0.0.0.0 --port 8080
 cd backend && pytest congress_parser
 
 # Import data
-python3 -m congress_parser.importers.releases   # US Code releases
+python3 -m congress_parser.importers.releases --all   # US Code releases (--list, --release 119-154)
 python3 -m congress_parser.importers.bills       # Bill data
 python3 -m congress_parser.importers.amendments  # Amendments to bills
 
@@ -187,7 +187,7 @@ The core parsing engine has three main processes:
 3. **Diff Generation**: Computes diffs between current US Code and predicted changes from bills
 
 Key modules:
-- `importers/`: Data ingestion (releases, bills)
+- `importers/`: Data ingestion (releases, bills). `uscode_parser.py` reads the US Code XML without a database; increase its `PARSER_VERSION` when the same XML would be stored differently, and import the releases again with `--replace`. Use `congress_db/releases.py` to get the latest release, never `created_at` or a fixed id
 - `actions/`: Legislative action parsing and application
 - `appropriations/`: Federal spending analysis
 - `bioguide/`: Legislator biographical data
@@ -220,6 +220,7 @@ Key enums (from `congress_db/models.py`):
 | `STAGE` | `dev` | Environment (dev/prod) |
 | `PORT` | `9090` | API port |
 | `CACHE_HEADER_TIME` | `0` | HTTP cache header duration |
+| `USC_ARCHIVE_DIR` | `usc` | Where the archives of US Code releases are kept |
 
 ### Hillstack
 | Variable | Description |
@@ -242,7 +243,7 @@ Key enums (from `congress_db/models.py`):
 
 - **Framework**: pytest
 - **Test location**: `backend/congress_parser/tests/`
-- **Test files**: `test_actions.py`, `test_cite_parser.py`, `test_parser.py`
+- **Test files**: `test_actions.py`, `test_cite_parser.py`, `test_parser.py`, `test_uscode_parser.py`, `test_releases.py`, ...
 - **Config**: `backend/pytest.ini` (pythonpath = congress_parser)
 - **Run**: `cd backend && pytest congress_parser`
 - **CI**: Runs on every push via GitHub Actions (`.github/workflows/tests.yml`)

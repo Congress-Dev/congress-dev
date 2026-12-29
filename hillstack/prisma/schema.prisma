@@ -500,6 +500,7 @@ model usc_chapter {
   usc_release      usc_release?       @relation(fields: [usc_release_id], references: [usc_release_id], onDelete: Cascade, onUpdate: NoAction)
   version          version?           @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
   usc_content_diff usc_content_diff[]
+  usc_note         usc_note[]
   usc_section      usc_section[]
 
   @@index([version_id], map: "ix_usc_chapter_version_id")
@@ -561,6 +562,25 @@ model usc_content_diff {
   @@schema("public")
 }
 
+model usc_note {
+  usc_note_id    Int          @id @default(autoincrement())
+  usc_section_id Int?
+  usc_chapter_id Int
+  version_id     Int?
+  order_number   Int
+  note_type      String       @db.VarChar
+  heading        String?      @db.VarChar
+  content_str    String?      @db.VarChar
+  usc_chapter    usc_chapter  @relation(fields: [usc_chapter_id], references: [usc_chapter_id], onDelete: Cascade, onUpdate: NoAction)
+  usc_section    usc_section? @relation(fields: [usc_section_id], references: [usc_section_id], onDelete: Cascade, onUpdate: NoAction)
+  version        version?     @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([usc_chapter_id], map: "ix_usc_note_usc_chapter_id")
+  @@index([usc_section_id], map: "ix_usc_note_usc_section_id")
+  @@index([version_id], map: "ix_usc_note_version_id")
+  @@schema("public")
+}
+
 model usc_popular_name {
   usc_popular_name_id Int               @id @default(autoincrement())
   name                String?           @db.VarChar
@@ -582,6 +602,11 @@ model usc_release {
   long_title       String?            @db.VarChar
   created_at       DateTime?          @default(now()) @db.Timestamp(6)
   version_id       Int?
+  release_point    String?            @unique @db.VarChar
+  congress         Int?
+  law_number       Int?
+  completed_at     DateTime?          @db.Timestamp(6)
+  parser_version   Int?
   usc_chapter      usc_chapter[]
   usc_popular_name usc_popular_name[]
   version          version?           @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
@@ -600,8 +625,12 @@ model usc_section {
   content_type      String?            @db.VarChar
   usc_chapter_id    Int?
   version_id        Int?
+  content_hash      String?            @db.VarChar
+  notes_hash        String?            @db.VarChar
+  occurrence        Int?
   usc_content       usc_content[]
   usc_content_diff  usc_content_diff[]
+  usc_note          usc_note[]
   usc_section       usc_section?       @relation("usc_sectionTousc_section", fields: [parent_id], references: [usc_section_id], onDelete: Cascade, onUpdate: NoAction)
   other_usc_section usc_section[]      @relation("usc_sectionTousc_section")
   usc_chapter       usc_chapter?       @relation(fields: [usc_chapter_id], references: [usc_chapter_id], onDelete: Cascade, onUpdate: NoAction)
@@ -610,6 +639,7 @@ model usc_section {
   @@index([parent_id], map: "ix_usc_section_parent_id")
   @@index([usc_chapter_id], map: "ix_usc_section_usc_chapter_id")
   @@index([version_id], map: "ix_usc_section_version_id")
+  @@index([version_id, usc_ident], map: "ix_usc_section_version_ident")
   @@schema("public")
 }
 
@@ -621,6 +651,7 @@ model version {
   usc_chapter         usc_chapter[]
   usc_content         usc_content[]
   usc_content_diff    usc_content_diff[]
+  usc_note            usc_note[]
   usc_release         usc_release[]
   usc_section         usc_section[]
   version             version?              @relation("versionToversion", fields: [base_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)

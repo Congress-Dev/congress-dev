@@ -12,9 +12,14 @@
 #
 # backend/.sources needs BioguideProfiles.zip, which can't be downloaded by a script. The
 # other legislator files there are updated before each run.
+#
+# New US Code releases are only imported if the folder ~/usc-archives exists. Their
+# archives (108 MB each) are kept there. The first time, this imports every release that
+# is still available, which takes about 600 MB of the database each.
 
 ENV_FILE="$HOME/congress-import.env"
 IMAGE=congress_import
+USC_ARCHIVES="$HOME/usc-archives"
 
 # In a function, so that updating this file doesn't affect the run in progress
 main() {
@@ -31,6 +36,8 @@ main() {
     download_members
     docker build -q -t "$IMAGE" -f backend/.docker/Dockerfile backend || exit 1
 
+    # Before the bills, because new bills are compared with the latest release
+    [ -d "$USC_ARCHIVES" ] && run releases --all
     run bills
     run bioguide
     run sponsors
@@ -64,9 +71,12 @@ END
 
 run() {
     echo "=== $(date -u) $1"
-    docker run --rm --entrypoint python3 --env-file "$ENV_FILE" \
+    local volume=()
+    [ -d "$USC_ARCHIVES" ] &&
+        volume=(-v "$USC_ARCHIVES:/usc" --env USC_ARCHIVE_DIR=/usc)
+    docker run --rm "${volume[@]}" --entrypoint python3 --env-file "$ENV_FILE" \
         --env PARSE_THREADS="${PARSE_THREADS:-12}" \
-        "$IMAGE" -m "congress_parser.importers.$1" ||
+        "$IMAGE" -m "congress_parser.importers.$1" "${@:2}" ||
         echo "=== $1 failed"
 }
 

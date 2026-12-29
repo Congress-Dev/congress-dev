@@ -50,12 +50,13 @@ sh ./scripts/start_local.sh
 ```
 
 ### Loading the database
-From the backend folder, you will need to tell it to parse some files before you can view them. importers.releases will load 1 release point from the US Code website. ~10MB compressed and put it into the database ~500MB in the db.
+From the backend folder, you will need to tell it to parse some files before you can view them. importers.releases loads release points from the US Code website. Pick one from `--list`; each is about 110MB compressed and 600MB in the database. `--all` imports every one that isn't there yet.
 
 ```bash
 docker exec -it docker_parser_api bash
 
-python3 -m congress_parser.importers.releases
+python3 -m congress_parser.importers.releases --list
+python3 -m congress_parser.importers.releases --release 119-162not155
 python3 -m congress_parser.importers.bills
 
 ```

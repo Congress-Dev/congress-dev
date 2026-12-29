@@ -3,9 +3,9 @@ from typing import List
 
 from cachetools import TTLCache, cached
 from flask_sqlalchemy_session import current_session
-from sqlalchemy import desc
 
 from congress_db.models import USCChapter, USCContent, USCRelease, USCSection
+from congress_db.releases import LATEST_FIRST, latest_release_query
 from congress_api.models.release_point_list import ReleasePointList
 from congress_api.models.release_point_metadata import ReleasePointMetadata
 from congress_api.models.usc_section_content import USCSectionContent
@@ -21,14 +21,7 @@ CACHE_SIZE = int(os.environ.get("CACHE_SIZE", 512))
 
 @cached(TTLCache(CACHE_SIZE, CACHE_TIME))
 def _get_latest_rp() -> USCRelease:
-    rp = (
-        current_session.query(USCRelease)
-        .order_by(desc(USCRelease.effective_date))
-        .all()
-    )
-    if len(rp) > 0:
-        return rp[0]
-    return None
+    return current_session.execute(latest_release_query()).scalars().first()
 
 
 @cached(TTLCache(CACHE_SIZE, CACHE_TIME))
@@ -60,7 +53,12 @@ def _get_sect_obj(chapter_id: int, section_number: str) -> USCSection:
 
 @cached(TTLCache(CACHE_SIZE, CACHE_TIME))
 def get_available_releases() -> ReleasePointList:
-    rp: List[USCRelease] = current_session.query(USCRelease).all()
+    rp: List[USCRelease] = (
+        current_session.query(USCRelease)
+        .filter(USCRelease.completed_at.isnot(None))
+        .order_by(*LATEST_FIRST)
+        .all()
+    )
     rp_models = []
     for point in rp:
         rp_models.append(
