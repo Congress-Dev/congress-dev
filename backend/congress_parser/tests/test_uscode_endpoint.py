@@ -127,6 +127,26 @@ def test_section_of_the_latest_completed_release(session, get):
         assert response.json() == "§ 80a-22. Securities\n\t(a) New."
 
 
+def test_content_that_a_bill_adds_is_left_out(session, get):
+    add_release(session, 154, "New.")
+    bill = Version()
+    session.add(bill)
+    session.flush()
+    parent = session.query(USCContent).filter_by(usc_ident="/us/usc/t15/s80a-22").one()
+    session.add(
+        USCContent(
+            usc_ident="/us/usc/t15/s80a-22/b",
+            parent_id=parent.usc_content_id,
+            usc_section_id=parent.usc_section_id,
+            version_id=bill.version_id,
+            content_str="Proposed.",
+        )
+    )
+    session.commit()
+    response = get("/uscode/15/80a-22")
+    assert response.json() == "§ 80a-22. Securities\n\t(a) New."
+
+
 def test_unknown_section(session, get):
     response = get("/uscode/15/1")
     assert response.status_code == 404

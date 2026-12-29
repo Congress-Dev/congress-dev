@@ -2,8 +2,8 @@
 
 Linear: [PAR-30](https://linear.app/mustyoshi/issue/PAR-30)
 
-Status: steps 1 to 3 of section 4 are built. The comparison pages and the import on the
-server are not. Measurements are from 2026-12-29, using real archives
+Status: steps 1 to 3 of section 4 are built, and so is a US Code viewer in hillstack
+(`/congress/uscode`). The comparison pages and the import on the server are not. Measurements are from 2026-12-29, using real archives
 from uscode.house.gov and a throwaway Postgres 16 database.
 
 ## Summary
@@ -160,8 +160,8 @@ In hillstack, with a new tRPC router:
   one before it, and the changed sections grouped by title.
 - Opening a section lines up both versions by identifier and highlights the changed words.
 - Sections where only notes changed are listed separately, and can be opened as well.
-- PR #176, still open, adds a US Code viewer. The comparison uses its own router and route
-  so that either can be merged first.
+- The US Code viewer replaces the one of PR #176. It uses identifiers in its addresses,
+  because section numbers aren't unique in the appendices.
 
 ### 3.6 Pruning later
 

@@ -85,7 +85,11 @@ async def read_usc_section(citation: str) -> List[USCContent]:
     )
     query = (
         select(USCContent)
-        .where(USCContent.usc_section_id == section)
+        .where(
+            USCContent.usc_section_id == section,
+            # Bills add content to the same section, with their own version
+            USCContent.version_id == release.version_id,
+        )
         .order_by(USCContent.usc_content_id)
     )
     return await database.fetch_all(query)
