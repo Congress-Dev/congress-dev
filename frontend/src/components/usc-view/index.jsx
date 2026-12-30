@@ -7,6 +7,7 @@ import { Spinner } from "@blueprintjs/core";
 
 import { getUSCSectionContent } from "common/api";
 import { md5 } from "common/other";
+import { parseUSCIdent, removeCiteTags, splitByLinks } from "common/usc_links";
 
 import "styles/usc-view.scss";
 function findCommonPrefix(str1, str2) {
@@ -100,6 +101,19 @@ function USCView({
         }
     }, [renderedTarget]);
 
+    // A reference can lead to a part of this or another section
+    useEffect(
+        () =>
+            history.listen((location, action) => {
+                // Clicking on text replaces the hash, which must not scroll
+                if (action !== "REPLACE") {
+                    setActiveHash(location.hash.slice(1));
+                    setRenderedTarget(false);
+                }
+            }),
+        [history],
+    );
+
     useEffect(() => {
         if (section) {
             setContentTree({ loading: true });
@@ -168,6 +182,24 @@ function USCView({
         return str;
     }
 
+    // The links of the official XML
+    function renderLinks(str, links) {
+        return splitByLinks(str, links).map((piece, index) => {
+            const target = piece.ident && parseUSCIdent(piece.ident);
+            if (!target) {
+                return piece.text;
+            }
+            const { title: toTitle, section: toSection, anchor } = target;
+            const path = [release, toTitle, toSection].filter(Boolean).join("/");
+            const hash = anchor ? `#${md5(anchor.toLowerCase())}` : "";
+            return (
+                <Link key={index} to={`/uscode/${path}${hash}`}>
+                    {piece.text}
+                </Link>
+            );
+        });
+    }
+
     function computeDiff(item) {
         let newItem = Object.assign({}, item);
         const itemDiff = diffs[`${item.usc_content_id}`];
@@ -225,6 +257,12 @@ function USCView({
                     newItem["order_number"] -= 0.01;
                 }
             });
+        } else if (newItem.links) {
+            // Releases imported without links have none, only the citation tags
+            newItem.content_str = renderLinks(newItem.content_str, newItem.links);
+            if (newItem.heading !== undefined) {
+                newItem.heading = removeCiteTags(newItem.heading);
+            }
         } else {
             newItem.content_str = resolveCitations(newItem.content_str);
         }

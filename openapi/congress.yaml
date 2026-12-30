@@ -1280,6 +1280,12 @@ components:
           type: string
         usc_section_id:
           type: integer
+        links:
+          type: array
+          description: References in content_str, as [start, end, usc_ident]
+          items:
+            type: array
+            items: {}
       example:
         number: number
         usc_guid: usc_guid
