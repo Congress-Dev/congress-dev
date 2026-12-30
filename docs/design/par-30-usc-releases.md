@@ -109,7 +109,7 @@ Releases that are already in the database count as completed. They have no hashe
 `release_point`, so they can't be compared, and the importer doesn't mistake them for its
 own.
 
-The hash is taken before `<usccite>` tags are added, and excludes `usc_guid`: the site
+The hash excludes `usc_guid`: the site
 generates new ones for every release. Every file differs between releases for that reason,
 so comparing files or GUIDs doesn't work.
 

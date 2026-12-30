@@ -1,8 +1,8 @@
 import re
 from typing import List
 
-# The US Code importer wraps references in these tags (see utils/citation.py), so
-# they appear in the stored text but never in the text a bill quotes
+# Releases imported before 2027 have references wrapped in these tags, so they appear
+# in the stored text but never in the text a bill quotes
 CITE_TAG_REGEX = re.compile(r"</?usccite[^>]*>")
 
 
