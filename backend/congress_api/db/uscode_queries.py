@@ -5,7 +5,7 @@ from cachetools import TTLCache, cached
 from flask_sqlalchemy_session import current_session
 
 from congress_db.models import USCChapter, USCContent, USCRelease, USCSection
-from congress_db.releases import LATEST_FIRST, latest_release_query
+from congress_db.releases import LATEST_FIRST, LINKS_VERSION, latest_release_query
 from congress_api.models.release_point_list import ReleasePointList
 from congress_api.models.release_point_metadata import ReleasePointMetadata
 from congress_api.models.usc_section_content import USCSectionContent
@@ -163,6 +163,9 @@ def get_section_text(
         .all()
     )
 
+    release = current_session.get(USCRelease, target_rp_id)
+    has_links = (release.parser_version or 0) >= LINKS_VERSION
+
     cont_list = []
     for cont in content:
         cont_list.append(
@@ -177,6 +180,9 @@ def get_section_text(
                 content_type=cont.content_type,
                 number=cont.number,
                 usc_section_id=cont.usc_section_id,
+                # None, which is left out of the response, if the release was
+                # imported without links. Empty if this text has no references.
+                links=(cont.links or []) if has_links else None,
             )
         )
     return USCSectionContentList(

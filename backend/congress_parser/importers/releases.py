@@ -44,6 +44,7 @@ from congress_db.models import (
     USCSection,
     Version,
 )
+from congress_db.releases import LINKS_VERSION
 from congress_db.session import Session, engine
 from congress_parser.importers.uscode_parser import (
     PARSER_VERSION,
@@ -54,9 +55,6 @@ from congress_parser.importers.uscode_parser import (
     to_ascii,
 )
 from congress_parser.utils.citation import resolve_citations
-
-# The parser version that started to read links
-LINKS_VERSION = 2
 
 THREADS = int(os.environ.get("PARSE_THREADS", -1))
 SITE = "https://uscode.house.gov"

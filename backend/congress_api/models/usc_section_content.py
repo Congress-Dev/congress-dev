@@ -28,6 +28,7 @@ class USCSectionContent(Model):
         content_type=None,
         number=None,
         usc_section_id=None,
+        links=None,
     ):  # noqa: E501
         """USCSectionContent - a model defined in OpenAPI
 
@@ -53,6 +54,8 @@ class USCSectionContent(Model):
         :type number: str
         :param usc_section_id: The usc_section_id of this USCSectionContent.  # noqa: E501
         :type usc_section_id: int
+        :param links: The links of this USCSectionContent.  # noqa: E501
+        :type links: List[object]
         """
         self.openapi_types = {
             "usc_content_id": int,
@@ -66,6 +69,7 @@ class USCSectionContent(Model):
             "content_type": str,
             "number": str,
             "usc_section_id": int,
+            "links": List[object],
         }
 
         self.attribute_map = {
@@ -80,6 +84,7 @@ class USCSectionContent(Model):
             "content_type": "content_type",
             "number": "number",
             "usc_section_id": "usc_section_id",
+            "links": "links",
         }
 
         self._usc_content_id = usc_content_id
@@ -93,6 +98,7 @@ class USCSectionContent(Model):
         self._content_type = content_type
         self._number = number
         self._usc_section_id = usc_section_id
+        self._links = links
 
     @classmethod
     def from_dict(cls, dikt) -> "USCSectionContent":
@@ -335,3 +341,15 @@ class USCSectionContent(Model):
         """
 
         self._usc_section_id = usc_section_id
+
+    @property
+    def links(self):
+        """References in content_str, as [start, end, usc_ident]
+
+        :rtype: List[object]
+        """
+        return self._links
+
+    @links.setter
+    def links(self, links):
+        self._links = links

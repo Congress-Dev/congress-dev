@@ -9,6 +9,9 @@ from sqlalchemy import func, select
 
 from congress_db.models import USCRelease
 
+# The parser version that started to read the links of the official XML
+LINKS_VERSION = 2
+
 LATEST_FIRST = [
     # Releases from before these columns were added may not have them
     USCRelease.congress.desc().nullslast(),
