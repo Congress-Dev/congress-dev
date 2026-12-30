@@ -2,7 +2,6 @@ import React, { useEffect, useState } from "react";
 import { useHistory, Link } from "react-router-dom";
 import lodash from "lodash";
 import { diffWordsWithSpace } from "diff";
-import xmldoc from "xmldoc";
 import { Spinner } from "@blueprintjs/core";
 
 import { getUSCSectionContent } from "common/api";
@@ -138,50 +137,6 @@ function USCView({
         });
     }
 
-    function removeCitations(str) {
-        return str
-            .replace(/\<usccite src.*?\"\>/g, "")
-            .replace(/\<\/usccite\>/g, "");
-    }
-
-    function resolveCitations(str) {
-        if (!str) {
-            return str;
-        }
-        let index = 0;
-        if (str.includes("<") && str.includes(">")) {
-            const parsed = new xmldoc.XmlDocument(
-                `<str>${str
-                    .replace(/[\n\r]/g, "\\n")
-                    .replace(/&/g, "&amp;")
-                    .replace(/-/g, "&#45;")}</str>`,
-            );
-            return lodash.reduce(
-                parsed.children,
-                (prev, cur) => {
-                    index++;
-                    if (cur.text) {
-                        return [...prev, cur.text];
-                    } else if (cur.name === "usccite") {
-                        return [
-                            ...prev,
-                            <Link
-                                key={index}
-                                to={`/uscode/${release}/${cur.attr.src.replace("/usc/", "")}`}
-                            >
-                                {cur.val}
-                            </Link>,
-                        ];
-                    } else {
-                        return [...prev, "[REMOVED]"];
-                    }
-                },
-                [],
-            );
-        }
-        return str;
-    }
-
     // The links of the official XML
     function renderLinks(str, links) {
         return splitByLinks(str, links).map((piece, index) => {
@@ -257,14 +212,14 @@ function USCView({
                     newItem["order_number"] -= 0.01;
                 }
             });
-        } else if (newItem.links) {
-            // Releases imported without links have none, only the citation tags
-            newItem.content_str = renderLinks(newItem.content_str, newItem.links);
+        } else {
+            newItem.content_str = renderLinks(
+                newItem.content_str,
+                newItem.links || [],
+            );
             if (newItem.heading !== undefined) {
                 newItem.heading = removeCiteTags(newItem.heading);
             }
-        } else {
-            newItem.content_str = resolveCitations(newItem.content_str);
         }
         return newItem;
     }

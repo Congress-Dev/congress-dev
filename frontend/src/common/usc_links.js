@@ -2,7 +2,7 @@
 
 const CITE_TAGS = /<\/?usccite\b[^>]*>/g;
 
-/** content_str has tags of guessed references, which the link positions don't count */
+/** Older releases have tags in content_str, which the link positions don't count */
 export function removeCiteTags(text) {
     return (text || "").replace(CITE_TAGS, "");
 }

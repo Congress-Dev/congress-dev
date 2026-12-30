@@ -54,7 +54,6 @@ from congress_parser.importers.uscode_parser import (
     parse_title,
     to_ascii,
 )
-from congress_parser.utils.citation import resolve_citations
 
 THREADS = int(os.environ.get("PARSE_THREADS", -1))
 SITE = "https://uscode.house.gov"
@@ -191,7 +190,7 @@ def reserve_ids(session, column, count: int) -> List[int]:
 
 
 def make_content_rows(
-    content: Content, title_number: str, common: dict, order: int, rows: List[dict]
+    content: Content, common: dict, order: int, rows: List[dict]
 ) -> None:
     """Adds rows in document order. Until they have ids, parent_id is an index."""
     index = len(rows)
@@ -204,15 +203,13 @@ def make_content_rows(
             "number": content.number,
             "section_display": content.display,
             "heading": content.heading,
-            "content_str": resolve_citations(content.text, title_number),
+            "content_str": content.text,
             "links": content.links or None,
             "order_number": order,
         }
     )
     for child_order, child in enumerate(content.children):
-        make_content_rows(
-            child, title_number, {**common, "parent_id": index}, child_order, rows
-        )
+        make_content_rows(child, {**common, "parent_id": index}, child_order, rows)
 
 
 def make_note_rows(notes: List[Note], common: dict) -> List[dict]:
@@ -271,9 +268,7 @@ def import_title(xml: bytes, title_number: str, release: Dict[str, int]) -> None
         )
         if section.content:
             content_common = {**version, "usc_section_id": section_id, "parent_id": None}
-            make_content_rows(
-                section.content, title_number, content_common, 0, content_rows
-            )
+            make_content_rows(section.content, content_common, 0, content_rows)
         note_rows += make_note_rows(
             section.notes, {**common, "usc_section_id": section_id}
         )
@@ -396,7 +391,7 @@ def add_title_links(xml: bytes, title_number: str, version_id: int) -> None:
         add_notes(section.notes, row.usc_section_id)
         rows: List[dict] = []
         if section.content:
-            make_content_rows(section.content, title_number, {}, 0, rows)
+            make_content_rows(section.content, {}, 0, rows)
         stored = content_ids[row.usc_section_id]
         if [x[1] for x in stored] != [x["usc_ident"] for x in rows]:
             raise ValueError(f"The content of {section.ident} doesn't match")
