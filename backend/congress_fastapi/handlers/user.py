@@ -456,7 +456,7 @@ async def handle_get_usc_tracking_results(user_id: str, folder_id: int):
             Legislation,
             LegislationVersion.legislation_id == Legislation.legislation_id,
         )
-        .join(Congress, Congress.congress_id == 2)
+        .join(Congress, Congress.congress_id == Legislation.congress_id)
         .group_by(
             Legislation.legislation_id,
             Legislation.title,
@@ -467,7 +467,6 @@ async def handle_get_usc_tracking_results(user_id: str, folder_id: int):
             Legislation.chamber,
         )
         .where(or_(*[USCContent.usc_ident.ilike(ident) for ident in idents]))
-        .where(Congress.congress_id == 2)
     )
 
     results = await database.fetch_all(query)
