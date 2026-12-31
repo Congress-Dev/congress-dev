@@ -473,6 +473,19 @@ def parse_bill_for_actions(
             return False
 
 
+def parse_version(legislation_version_id: int, update_release: bool) -> bool:
+    """For use in other processes, which can only be given functions of a module"""
+    session = Session()
+    try:
+        version = session.get(LegislationVersion, legislation_version_id)
+        if version is None:
+            return False
+        session.expunge(version)
+    finally:
+        session.close()
+    return parse_bill_for_actions(version, update_release=update_release)
+
+
 def _parse_contents(legislation_version: LegislationVersion, base_id: int) -> None:
     # These make sure we always select the correct version
     # it works by injecting this additional where clause for queries

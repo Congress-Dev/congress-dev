@@ -88,7 +88,7 @@ from congress_parser.metadata.sponsors import (
 
 from congress_parser.utils.logger import LogContext
 from congress_parser.utils.cite_parser import parse_action_for_cite, ActionObject
-from congress_db.releases import get_latest_release
+from congress_db.releases import get_latest_release, get_release_for
 from congress_db.session import Session, init_session
 from congress_parser.translater import translate_paragraph
 
@@ -390,6 +390,10 @@ def clear_incomplete_bill(
     session.query(PromptBatch).filter(
         PromptBatch.legislation_version_id == bill_version.legislation_version_id
     ).delete(synchronize_session=False)
+    # The amendments have to be parsed again too
+    bill_version.parser_version = None
+    bill_version.parsed_at = None
+    bill_version.parse_error = None
 
 
 def check_for_existing_legislation_version(bill_obj: object) -> Optional[LegislationVersion]:
@@ -491,6 +495,10 @@ def parse_bill(
             new_vers_id = new_bill_version.version_id
             logging.debug(f"New bill has id {new_vers_id}")
             new_bill_version.effective_date = find_effective_date(root)
+            # Bills can be imported long after their date, when later laws have changed
+            # what they amend
+            release = get_release_for(session, new_bill_version.effective_date)
+            session.get(Version, new_vers_id).base_id = release.version_id
             if new_bill.title == UNKNOWN_TITLE:
                 new_bill.title = title
             # Fetching the sponsors can roll back, which must not undo the above

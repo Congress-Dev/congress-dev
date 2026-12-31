@@ -359,9 +359,6 @@ def determine_action(text: str) -> Dict[ActionType, Action]:
                 gg["action_type"] = action
                 actions[action] = gg
                 break
-            elif action == ActionType.TRANSFER_FUNDS:
-                # print("No match for", action, text)
-                pass
     return actions
 
 
