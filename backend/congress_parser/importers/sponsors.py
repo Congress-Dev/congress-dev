@@ -27,7 +27,7 @@ if __name__ == "__main__":
         legislation = results[i]
 
         print(f"Extracting info for {legislation.chamber} - {legislation.number} - {legislation.title}")
-        extract_sponsors_from_api(1, {
+        extract_sponsors_from_api(legislation.congress_id, {
             'chamber': legislation.chamber,
             'bill_number': legislation.number
         }, legislation.legislation_id, session)

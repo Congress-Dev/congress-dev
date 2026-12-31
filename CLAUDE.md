@@ -84,6 +84,8 @@ python3 -m congress_parser.importers.releases --all   # US Code releases (--list
 python3 -m congress_parser.importers.releases --add-links  # Releases imported by parser version 1
 python3 -m congress_parser.importers.bills       # Bill data
 python3 -m congress_parser.importers.amendments  # Amendments to bills
+python3 -m congress_parser.importers.actions     # What new bills change (--outdated, --bill 119-hr-1, --report)
+python3 -m congress_parser.importers.votes       # Votes (--year 2026 --all fills gaps)
 
 # Run Alembic migrations
 cd backend && alembic upgrade head
@@ -189,7 +191,8 @@ The core parsing engine has three main processes:
 
 Key modules:
 - `importers/`: Data ingestion (releases, bills). `uscode_parser.py` reads the US Code XML without a database; increase its `PARSER_VERSION` when the same XML would be stored differently, and import the releases again with `--replace`. Use `congress_db/releases.py` to get the latest release, never `created_at` or a fixed id
-- `actions/`: Legislative action parsing and application
+- `actions/`: Legislative action parsing and application. `edits.py` reads the edits in the text of a clause, `apply.py` makes them and says why it couldn't. Increase `PARSER_VERSION` in `parser.py` when the same bill would get other diffs, and parse the bills again with `importers.actions --outdated`
+- `utils/congresses.py`: Which Congresses to import, from the date. Don't write the number of a Congress anywhere else
 - `appropriations/`: Federal spending analysis
 - `bioguide/`: Legislator biographical data
 - `prompt_runners/`: LLM-based analysis. `llm.py` runs every call and records its tokens; tasks, prompts, models and provider keys are set at `/admin/ai` in hillstack and stored in the `prompts` schema. Never return or log `llm_provider.api_key`

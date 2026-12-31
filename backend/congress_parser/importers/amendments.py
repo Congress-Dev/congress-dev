@@ -42,7 +42,7 @@ from congress_db.models import (
     LegislationVote,
     Legislator,
 )
-from congress_parser.importers.congressional_record import congress_for
+from congress_parser.utils.congresses import congress_for
 
 logger = logging.getLogger(__name__)
 

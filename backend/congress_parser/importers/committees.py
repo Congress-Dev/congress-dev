@@ -1,5 +1,8 @@
-from congress_db.models import LegislationChamber, LegislationCommittee
+from datetime import date
+
+from congress_db.models import Congress, LegislationChamber, LegislationCommittee
 from congress_db.session import Session
+from congress_parser.utils.congresses import congress_for
 import yaml
 import requests
 
@@ -145,7 +148,12 @@ if __name__ == "__main__":
     session = Session()
     try:
         yaml_str = fetch_committees_yaml()
-        insert_committees_from_yaml(session, yaml_str, 1)
+        congress = (
+            session.query(Congress)
+            .filter(Congress.session_number == congress_for(date.today()))
+            .one()
+        )
+        insert_committees_from_yaml(session, yaml_str, congress.congress_id)
         session.commit()
         print("Successfully imported committees from GitHub repository")
     except requests.RequestException as e:

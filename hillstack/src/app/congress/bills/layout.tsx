@@ -1,6 +1,7 @@
 'use client';
 
 import type { legislationchamber } from 'generated/prisma/enums';
+import { CONGRESS_OPTIONS } from '~/constants';
 import { OmniSearchProvider } from '~/contexts';
 import type { ToolbarFilterOption } from '~/types/components';
 
@@ -11,12 +12,6 @@ import type { ToolbarFilterOption } from '~/types/components';
 // 	{ value: '3', label: 'Rick Allen' },
 // 	{ value: '4', label: 'Robert Aderholt' },
 // ];
-
-const SESSIONS: ToolbarFilterOption<number>[] = [
-	{ value: 117, label: '117th' },
-	{ value: 118, label: '118th' },
-	{ value: 119, label: '119th' },
-];
 
 // const STATUSES: ToolbarFilterOption<string>[] = [
 // 	{ value: 'Introduced', label: 'Introduced' },
@@ -45,7 +40,7 @@ const filterConfig = {
 	// },
 	congress: {
 		title: 'Session',
-		options: SESSIONS,
+		options: CONGRESS_OPTIONS,
 		multiSelect: true as const,
 	},
 	chamber: {

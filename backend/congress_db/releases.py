@@ -32,6 +32,25 @@ def latest_release_query():
     )
 
 
+def get_release_for(session, date) -> USCRelease:
+    """
+    The US Code as it was on a date, for comparing a bill of that date. Older bills than
+    the first release get that one, and without a date it's the latest.
+    """
+    if date is not None:
+        completed = select(USCRelease).where(USCRelease.completed_at.isnot(None))
+        for query in [
+            completed.where(USCRelease.effective_date <= date).order_by(*LATEST_FIRST),
+            completed.where(USCRelease.effective_date.isnot(None)).order_by(
+                USCRelease.effective_date, USCRelease.usc_release_id
+            ),
+        ]:
+            release = session.execute(query.limit(1)).scalars().first()
+            if release is not None:
+                return release
+    return get_latest_release(session)
+
+
 def get_latest_release(session) -> USCRelease:
     release = session.execute(latest_release_query()).scalars().first()
     if release is None:

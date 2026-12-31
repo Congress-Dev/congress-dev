@@ -126,52 +126,15 @@ class LegislationVersionEnum(str, enum.Enum):
     ES = "ES"  # Engrossed in the Senate
     EH = "EH"  # Engrossed in the House
     ENR = "ENR"  # Enrolled
+    RIS = "RIS"  # Referral Instructions Senate
+    RHUC = "RHUC"  # Returned to the House by Unanimous Consent
+    CDH = "CDH"  # Committee Discharged House
 
     @classmethod
     def from_string(cls, string: str) -> "LegislationVersionEnum":
-        if string.lower() == "is":
-            return cls.IS
-        elif string.lower() == "ih":
-            return cls.IH
-        elif string.lower() == "ras":
-            return cls.RAS
-        elif string.lower() == "rah":
-            return cls.RAH
-        elif string.lower() == "rfs":
-            return cls.RFS
-        elif string.lower() == "rfh":
-            return cls.RFH
-        elif string.lower() == "rds":
-            return cls.RDS
-        elif string.lower() == "rhs":
-            return cls.RHS
-        elif string.lower() == "rcs":
-            return cls.RCS
-        elif string.lower() == "rch":
-            return cls.RCH
-        elif string.lower() == "rs":
-            return cls.RS
-        elif string.lower() == "rh":
-            return cls.RH
-        elif string.lower() == "pcs":
-            return cls.PCS
-        elif string.lower() == "pch":
-            return cls.PCH
-        elif string.lower() == "cps":
-            return cls.CPS
-        elif string.lower() == "cph":
-            return cls.CPH
-        elif string.lower() == "eas":
-            return cls.EAS
-        elif string.lower() == "eah":
-            return cls.EAH
-        elif string.lower() == "es":
-            return cls.ES
-        elif string.lower() == "eh":
-            return cls.EH
-        elif string.lower() == "enr":
-            return cls.ENR
-        else:
+        try:
+            return cls(string.upper())
+        except ValueError:
             raise ValueError(f"Invalid version: {string}")
 
     def __eq__(self, value):
@@ -585,6 +548,13 @@ class LegislationVersion(Base):
     created_at = Column(DateTime(timezone=False), server_default=func.now())
     completed_at = Column(DateTime)
 
+    # Which PARSER_VERSION of actions/parser.py went through the amendments last. Empty
+    # for versions that were not parsed since this was added.
+    parser_version = Column(Integer)
+    parsed_at = Column(DateTime(timezone=False))
+    # Why that didn't finish. The result of the parser before it is then still there.
+    parse_error = Column(String)
+
     def to_dict(self):
         boi = {
             "bill_version_id": str(self.legislation_version_id),
@@ -744,6 +714,9 @@ class LegislationActionParse(Base):
 
     actions = Column(CastingArray(JSONB))
     citations = Column(CastingArray(JSONB))
+    # Why amendments in this text have no diff, as [{"reason": ..., "detail": ...}] with
+    # the reasons of actions/apply.py. Empty if there is nothing to report.
+    failures = Column(JSONB(none_as_null=True))
 
     def to_dict(self):
         boi = {

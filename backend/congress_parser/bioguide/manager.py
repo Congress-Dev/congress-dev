@@ -1,4 +1,5 @@
 import requests
+from datetime import date
 from typing import List, Set
 import logging
 import zipfile
@@ -9,7 +10,7 @@ import json
 from congress_db.session import Session
 from congress_db.models import Legislator
 from congress_parser.bioguide.types import BioGuideMember
-from congress_parser.importers.bills import calculate_congress_from_year
+from congress_parser.utils.congresses import congress_for
 
 BULK_BIOGUIDE_URL = "https://bioguide.congress.gov/bioguide/data/BioguideProfiles.zip"
 SENATE_LIST_URL = "https://www.senate.gov/legislative/LIS_MEMBER/cvc_member_data.xml"
@@ -100,7 +101,7 @@ class BioGuideImporter:
         Members of the current congress from legislators-*.json, as values for Legislator.
         These files are kept up to date, unlike the profiles, and include the delegates.
         """
-        current_congress = calculate_congress_from_year()
+        current_congress = congress_for(date.today())
         members = []
         for name in ['legislators-current.json', 'legislators-historical.json']:
             with open(f'./.sources/{name}', 'r') as f:

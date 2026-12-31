@@ -207,6 +207,7 @@ model legislation_action_parse {
   legislation_content_id      Int?
   actions                     Json[]
   citations                   Json[]
+  failures                    Json?
   legislation_content         legislation_content? @relation(fields: [legislation_content_id], references: [legislation_content_id], onDelete: Cascade, onUpdate: NoAction)
   legislation_version         legislation_version? @relation(fields: [legislation_version_id], references: [legislation_version_id], onDelete: Cascade, onUpdate: NoAction)
 
@@ -338,6 +339,9 @@ model legislation_version {
   version_id               Int?
   created_at               DateTime?                  @default(now()) @db.Timestamp(6)
   completed_at             DateTime?                  @db.Timestamp(6)
+  parser_version           Int?
+  parsed_at                DateTime?                  @db.Timestamp(6)
+  parse_error              String?                    @db.VarChar
   appropriation            appropriation[]
   prompt_batch             prompt_batch[]
   legislation_action_parse legislation_action_parse[]
@@ -1090,6 +1094,9 @@ enum legislationversionenum {
   ES
   EH
   ENR
+  RIS
+  RHUC
+  CDH
 
   @@schema("public")
 }

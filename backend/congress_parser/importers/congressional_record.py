@@ -51,24 +51,13 @@ from congress_parser.importers.crec_text import (
     surname,
 )
 from congress_parser.utils.cite_parser import extract_bill_references
+from congress_parser.utils.congresses import congress_for, get_congress_start_date
 
 logger = logging.getLogger(__name__)
 
 PACKAGE_URL = "https://www.govinfo.gov/content/pkg/CREC-{date}.zip"
 # Days mostly wait on govinfo and the database
 WORKERS = int(os.environ.get("PARSE_THREADS", 8))
-
-
-def congress_for(day: date) -> int:
-    """The Congress sitting on a day; a new one starts on January 3 of odd years"""
-    year = day.year - 1 if (day.month, day.day) < (1, 3) else day.year
-    return (year - 2001) // 2 + 107
-
-
-def get_congress_start_date(congress_number: int) -> date:
-    """Get the start date for a given Congress number."""
-    start_year = 2001 + (congress_number - 107) * 2
-    return date(start_year, 1, 3)
 
 
 def find_senator(label: str, congress_number: int, session) -> Optional[str]:

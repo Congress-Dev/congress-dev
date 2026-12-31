@@ -22,8 +22,9 @@ from congress_parser.appropriations.parser import parse_bill_for_appropriations
 from congress_db.models import LegislationVersion
 import requests
 import argparse
-from datetime import datetime
+from datetime import date
 from congress_parser.run_through import parse_archives, ensure_congress
+from congress_parser.utils.congresses import congresses_to_import
 
 webhook_url = os.environ.get("DISCORD_WEBHOOK", None)
 
@@ -45,16 +46,6 @@ def download_path(url: str, *, dir_name: str = "bills"):
     return f"{dir_name}/{output_name}"
 
 
-def calculate_congress_from_year() -> int:
-    """
-    Derives the current Congress number from the calendar year.
-    Congress 107 started in 2001; a new Congress convenes every 2 years.
-    e.g. 2025 → ((2025-2001)//2)+107 = 119th Congress
-    """
-    current_year = datetime.now().year
-    congress = ((current_year - 2001) // 2) + 107
-    return congress
-
 def send_message(text):
     if webhook_url is not None:
         import requests
@@ -72,24 +63,23 @@ if __name__ == "__main__":
     if len(sys.argv) > 1:
         bill = sys.argv[1]
 
-    congress = calculate_congress_from_year()
-    ensure_congress(congress)
-
     legis_objs = []
     zip_paths = []
-    for session in [1, 2]:
-        for chamber in ["hr", "s"]:
-            print("=" * 5)
-            print(f"{congress}: {session} - {chamber}")
-            zip_file_path = download_path(
-                PATH_TEMPLATE.format(
-                    congress=congress, session=session, chamber=chamber
+    for congress in congresses_to_import(date.today()):
+        ensure_congress(congress)
+        for session in [1, 2]:
+            for chamber in ["hr", "s"]:
+                print("=" * 5)
+                print(f"{congress}: {session} - {chamber}")
+                zip_file_path = download_path(
+                    PATH_TEMPLATE.format(
+                        congress=congress, session=session, chamber=chamber
+                    )
                 )
-            )
-            if zip_file_path is None:
-                print("Could not find archive")
-                continue
-            zip_paths.append(zip_file_path)
+                if zip_file_path is None:
+                    print("Could not find archive")
+                    continue
+                zip_paths.append(zip_file_path)
 
     if bill != None:
         legis_objs = parse_archives(
