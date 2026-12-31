@@ -114,6 +114,7 @@ const authMiddleware = t.middleware(({ ctx, next }) => {
 			session: ctx.session,
 			user: {
 				email: ctx.session.user.email as string,
+				name: ctx.session.user.name,
 			}, // optional shortcut
 		},
 	});

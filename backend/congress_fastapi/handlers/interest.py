@@ -1,6 +1,6 @@
 from typing import List
 
-from sqlalchemy import select, insert, update, or_, func
+from sqlalchemy import select, insert, update, func
 
 from congress_fastapi.db.postgres import get_database
 from congress_fastapi.handlers.uscode import search_chroma
@@ -13,6 +13,7 @@ from congress_db.models import (
     Legislation,
     Congress,
 )
+from congress_db.usc_idents import is_at_or_below
 
 
 async def handle_get_interest(user_id: str) -> dict:
@@ -216,9 +217,7 @@ async def handle_get_interest_legislation(user_id: str) -> dict:
             LegislationVersion.legislation_id == Legislation.legislation_id,
         )
         .join(Congress, Congress.congress_id == Legislation.congress_id)
-        .where(
-            or_(*[USCContent.usc_ident.ilike(f"{ident}%") for ident in idents])
-        )
+        .where(is_at_or_below(USCContent.usc_ident, idents))
         .group_by(
             Legislation.legislation_id,
             Legislation.title,

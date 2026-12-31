@@ -5,6 +5,7 @@ import { amendmentRouter } from '~/server/api/routers/amendment';
 import { billRouter } from '~/server/api/routers/bill';
 import { congressionalRecordRouter } from '~/server/api/routers/congressionalRecord';
 import { statsRouter } from '~/server/api/routers/stats';
+import { trackingRouter } from '~/server/api/routers/tracking';
 import { uscodeRouter } from '~/server/api/routers/uscode';
 import { userRouter } from '~/server/api/routers/user';
 import { createCallerFactory, createTRPCRouter } from '~/server/api/trpc';
@@ -26,6 +27,7 @@ export const appRouter = createTRPCRouter({
 	legislator: legislatorRouter,
 	committee: committeeRouter,
 	stats: statsRouter,
+	tracking: trackingRouter,
 	uscode: uscodeRouter,
 	user: userRouter,
 });

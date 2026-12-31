@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { getIdentPatterns } from '~/server/api/helpers/uscIdent';
+import { ensureUserIdent } from '~/server/api/helpers/userIdent';
 import { createTRPCRouter, privateProcedure } from '~/server/api/trpc';
 
 const FASTAPI_URL = process.env.FASTAPI_URL ?? 'http://localhost:8080';
@@ -47,6 +49,7 @@ export const userRouter = createTRPCRouter({
 					},
 				});
 			} else {
+				await ensureUserIdent(ctx.db, ctx.user);
 				await ctx.db.user_legislation.create({
 					data: {
 						legislation_id: input.legislation_id,
@@ -98,6 +101,7 @@ export const userRouter = createTRPCRouter({
 					},
 				});
 			} else {
+				await ensureUserIdent(ctx.db, ctx.user);
 				await ctx.db.user_legislator.create({
 					data: {
 						bioguide_id: input.bioguide_id,
@@ -296,6 +300,7 @@ export const userRouter = createTRPCRouter({
 				});
 				interestId = existing.user_interest_id;
 			} else {
+				await ensureUserIdent(ctx.db, ctx.user);
 				const created = await ctx.db.user_interest.create({
 					data: {
 						user_id: ctx.user.email,
@@ -463,15 +468,14 @@ export const userRouter = createTRPCRouter({
 			return [];
 		}
 
-		const idents = interest.user_interest_usc_content
-			.map((m) => m.usc_ident)
-			.filter((id): id is string => Boolean(id));
+		const identPatterns = getIdentPatterns(
+			interest.user_interest_usc_content.map((m) => m.usc_ident),
+		);
 
-		if (idents.length === 0) return [];
+		if (identPatterns.length === 0) return [];
 
 		// Build a raw SQL query since Prisma doesn't support ILIKE prefix arrays
-		const identsWithWildcard = idents.map((id) => `${id}%`);
-		const orClauses = identsWithWildcard
+		const orClauses = identPatterns
 			.map((_, i) => `uc.usc_ident ILIKE $${i + 1}`)
 			.join(' OR ');
 
@@ -506,7 +510,7 @@ export const userRouter = createTRPCRouter({
 			GROUP BY l.legislation_id, l.title, l.number, l.legislation_type, l.chamber, c.session_number
 			ORDER BY MIN(lv.effective_date) DESC
 			LIMIT 50`,
-			...identsWithWildcard,
+			...identPatterns,
 		);
 
 		// Gather all matched idents to look up headings in bulk
@@ -589,16 +593,15 @@ export const userRouter = createTRPCRouter({
 				return emptyResult;
 			}
 
-			const idents = interest.user_interest_usc_content
-				.map((m) => m.usc_ident)
-				.filter((id): id is string => Boolean(id));
+			const identPatterns = getIdentPatterns(
+				interest.user_interest_usc_content.map((m) => m.usc_ident),
+			);
 
-			if (idents.length === 0) {
+			if (identPatterns.length === 0) {
 				return emptyResult;
 			}
 
-			const identsWithWildcard = idents.map((id) => `${id}%`);
-			const orClauses = identsWithWildcard
+			const orClauses = identPatterns
 				.map((_, i) => `uc.usc_ident ILIKE $${i + 2}`)
 				.join(' OR ');
 
@@ -612,7 +615,7 @@ export const userRouter = createTRPCRouter({
 				AND (${orClauses})
 				LIMIT 10`,
 				input.legislation_id,
-				...identsWithWildcard,
+				...identPatterns,
 			);
 
 			const matchedIdents = rows.map((r) => r.usc_ident);
