@@ -548,6 +548,13 @@ class LegislationVersion(Base):
     created_at = Column(DateTime(timezone=False), server_default=func.now())
     completed_at = Column(DateTime)
 
+    # Which PARSER_VERSION of actions/parser.py went through the amendments last. Empty
+    # for versions that were not parsed since this was added.
+    parser_version = Column(Integer)
+    parsed_at = Column(DateTime(timezone=False))
+    # Why that didn't finish. The result of the parser before it is then still there.
+    parse_error = Column(String)
+
     def to_dict(self):
         boi = {
             "bill_version_id": str(self.legislation_version_id),
@@ -707,6 +714,9 @@ class LegislationActionParse(Base):
 
     actions = Column(CastingArray(JSONB))
     citations = Column(CastingArray(JSONB))
+    # Why amendments in this text have no diff, as [{"reason": ..., "detail": ...}] with
+    # the reasons of actions/apply.py. Empty if there is nothing to report.
+    failures = Column(JSONB(none_as_null=True))
 
     def to_dict(self):
         boi = {

@@ -36,9 +36,10 @@ from congress_parser.utils.cite_parser import (
     find_last_title,
     parse_text_for_cite,
 )
+from congress_db.releases import get_release_for
 from congress_db.session import Session, get_scoped_session
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import SQLAlchemyError
 
 import logging
@@ -53,11 +54,16 @@ from congress_db.models import (
     LegislationVersion,
     USCChapter,
     USCContent,
+    USCContentDiff,
     USCSection,
     Version,
 )
 
 PARSER_SESSION = None
+
+# Increase this when the same bill would get other diffs, and parse the bills again with
+# python3 -m congress_parser.importers.actions --outdated
+PARSER_VERSION = 1
 
 
 class BillContext:
@@ -348,7 +354,7 @@ def recursively_extract_actions(
                         action_dict[ActionType.SHORT_TITLE],
                         content.legislation_version_id,
                     )
-                apply_action(
+                failures = apply_action(
                     content_by_parent_id,
                     new_action,
                     parent_actions,
@@ -356,6 +362,10 @@ def recursively_extract_actions(
                     edits,
                     scope,
                 )
+                if failures:
+                    new_action.failures = [
+                        {"reason": x.reason.value, "detail": x.detail} for x in failures
+                    ]
                 new_parents = [*parent_actions, new_action]
             CONTEXT.last_title = (
                 find_last_title(content.content_str) or CONTEXT.last_title
@@ -368,11 +378,52 @@ def recursively_extract_actions(
             )
 
 
-def parse_bill_for_actions(legislation_version: LegislationVersion):
+def clear_parsed_bill(legislation_version: LegislationVersion, session) -> None:
+    """Removes what the parser stored for the bill, including what it adds to the US Code"""
+    for model in [USCContentDiff, USCContent, USCSection]:
+        session.execute(
+            delete(model)
+            .where(model.version_id == legislation_version.version_id)
+            .execution_options(synchronize_session=False)
+        )
+    session.execute(
+        delete(LegislationActionParse)
+        .where(
+            LegislationActionParse.legislation_version_id
+            == legislation_version.legislation_version_id
+        )
+        .execution_options(synchronize_session=False)
+    )
+
+
+def set_parse_result(
+    legislation_version: LegislationVersion, session, error: Optional[str] = None
+) -> None:
+    session.execute(
+        update(LegislationVersion)
+        .where(
+            LegislationVersion.legislation_version_id
+            == legislation_version.legislation_version_id
+        )
+        .values(parser_version=PARSER_VERSION, parsed_at=func.now(), parse_error=error)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def parse_bill_for_actions(
+    legislation_version: LegislationVersion, *, update_release: bool = False
+) -> bool:
     """
     Main entry point for action parsing. Given a legislation version, retrieves
     all its content from the database, builds a parent→children lookup, and
     kicks off recursive action extraction with version-filtered queries.
+
+    Replaces what an earlier run stored. That is one transaction, so if this fails the
+    earlier result stays. Returns whether it succeeded: one bad bill should not stop the
+    others.
+
+    With update_release, the bill is compared with the US Code of its own date, instead
+    of the release that was the latest one when it was imported.
     """
     global PARSER_SESSION, CONTEXT
     CONTEXT = BillContext()
@@ -386,53 +437,68 @@ def parse_bill_for_actions(legislation_version: LegislationVersion):
             }
         }
     ):
-        # with PARSER_SESSION.begin():
-        base_version = select(Version).where(
-            Version.version_id == legislation_version.version_id
-        )
-        result = PARSER_SESSION.execute(base_version).first()[0]
-
-        # These make sure we always select the correct version
-        # it works by injecting this additional where clause for queries
-        # involving the given table
-        with QueryInjector(
-            PARSER_SESSION,
-            USCContent.version_id == result.base_id,
-            USCContent.__table__,
-        ):
-            with QueryInjector(
-                PARSER_SESSION,
-                USCSection.version_id == result.base_id,
-                USCSection.__table__,
-            ), QueryInjector(
-                PARSER_SESSION,
-                USCChapter.version_id == result.base_id,
-                USCChapter.__table__,
-            ):
-                # Retrieve all the content for the legislation version
-                contents = get_bill_contents(legislation_version.legislation_version_id)
-
-                contents.sort(key=lambda x: x.legislation_content_id)
-                CONTEXT.default_titles = find_default_titles(contents)
-
-                # Put into a dict by parent
-                # This will constitute our traversal of the tree
-                content_by_parent_id: Dict[int, List[LegislationContent]] = defaultdict(
-                    list
+        try:
+            # Two runs at the same time would store everything twice
+            query = (
+                select(LegislationVersion.effective_date)
+                .where(
+                    LegislationVersion.legislation_version_id
+                    == legislation_version.legislation_version_id
                 )
-                for content in contents:
-                    content_by_parent_id[content.parent_id].append(content)
+                .with_for_update(skip_locked=True)
+            )
+            row = PARSER_SESSION.execute(query).first()
+            if row is None:
+                logging.warning("Bill is already being parsed")
+                PARSER_SESSION.rollback()
+                return False
+            version = PARSER_SESSION.get(Version, legislation_version.version_id)
+            if version.base_id is None:
+                raise ValueError("The version of the bill is a US Code release")
+            if update_release:
+                release = get_release_for(PARSER_SESSION, row.effective_date)
+                version.base_id = release.version_id
+            clear_parsed_bill(legislation_version, PARSER_SESSION)
+            _parse_contents(legislation_version, version.base_id)
+            set_parse_result(legislation_version, PARSER_SESSION)
+            PARSER_SESSION.commit()
+            return True
+        except Exception as error:
+            logging.exception("Could not parse the actions of the bill")
+            PARSER_SESSION.rollback()
+            set_parse_result(
+                legislation_version, PARSER_SESSION, f"{type(error).__name__}: {error}"[:1000]
+            )
+            PARSER_SESSION.commit()
+            return False
 
-                # Sort the lists now so we can proceed in a depth first manner
-                for parent_id, content_list in content_by_parent_id.items():
-                    content_list.sort(key=lambda x: x.legislation_content_id)
 
-                root_content = content_by_parent_id[None]
+def _parse_contents(legislation_version: LegislationVersion, base_id: int) -> None:
+    # These make sure we always select the correct version
+    # it works by injecting this additional where clause for queries
+    # involving the given table
+    with QueryInjector(
+        PARSER_SESSION, USCContent.version_id == base_id, USCContent.__table__
+    ), QueryInjector(
+        PARSER_SESSION, USCSection.version_id == base_id, USCSection.__table__
+    ), QueryInjector(
+        PARSER_SESSION, USCChapter.version_id == base_id, USCChapter.__table__
+    ):
+        # Retrieve all the content for the legislation version
+        contents = get_bill_contents(legislation_version.legislation_version_id)
 
-                # Iterate over the root children
-                for content in root_content:
-                    recursively_extract_actions(
-                        content_by_parent_id, content, [], legislation_version.version_id
-                    )
-                PARSER_SESSION.flush()
-                PARSER_SESSION.commit()
+        contents.sort(key=lambda x: x.legislation_content_id)
+        CONTEXT.default_titles = find_default_titles(contents)
+
+        # Put into a dict by parent
+        # This will constitute our traversal of the tree
+        content_by_parent_id: Dict[int, List[LegislationContent]] = defaultdict(list)
+        for content in contents:
+            content_by_parent_id[content.parent_id].append(content)
+
+        # Iterate over the root children, depth first
+        for content in list(content_by_parent_id[None]):
+            recursively_extract_actions(
+                content_by_parent_id, content, [], legislation_version.version_id
+            )
+        PARSER_SESSION.flush()
