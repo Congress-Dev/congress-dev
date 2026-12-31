@@ -25,9 +25,10 @@ from congress_parser.actions.utils import expand_references, strike_emulation
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import Select
 from sqlalchemy import Table
-from sqlalchemy.dialects import postgresql
 from congress_parser.utils.cite_parser import (
     CiteObject,
+    find_default_title,
+    find_last_title,
     find_reference,
     parse_text_for_cite,
 )
@@ -55,6 +56,19 @@ from congress_db.models import (
 )
 
 PARSER_SESSION = None
+
+
+class BillContext:
+    """What the parser has to remember while it goes through a bill"""
+
+    def __init__(self):
+        # The title of the US Code that was mentioned last
+        self.last_title: Optional[str] = None
+        # Titles that parts of the bill amend unless they say otherwise, by content id
+        self.default_titles: Dict[int, str] = {}
+
+
+CONTEXT = BillContext()
 
 
 class QueryInjector:
@@ -93,9 +107,6 @@ class QueryInjector:
             self.target_table.name == x.name for x in query.froms if hasattr(x, "name")
         ):
             query = query.where(self.where_clause)
-            compiled_query = query.compile(
-                dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
-            )
         return self.original_execute(query, *args, **kwargs)
 
 
@@ -106,6 +117,27 @@ def get_bill_contents(legislation_version_id: int) -> List[LegislationContent]:
     results = PARSER_SESSION.execute(query).all()
     # Unpack the results
     return [x[0] for x in results]
+
+
+def find_default_titles(contents: List[LegislationContent]) -> Dict[int, str]:
+    """
+    Finds the clauses that say which title everything in the bill, or in a part of it,
+    amends. Returns the title by the id of the content that this is true for.
+    """
+    by_id = {x.legislation_content_id: x for x in contents}
+    result: Dict[int, str] = {}
+    for content in contents:
+        if "whenever in" not in (content.content_str or "").lower():
+            continue
+        default = find_default_title(content.content_str)
+        if default is None:
+            continue
+        scope, title = default
+        part = content
+        while part.parent_id in by_id and part.content_type != scope:
+            part = by_id[part.parent_id]
+        result[part.legislation_content_id] = title
+    return result
 
 
 def get_chapter_id(chapter: str) -> int:
@@ -144,32 +176,42 @@ def find_content_tree(citation: str, session: "Session") -> List[USCContent]:
 
 
 def resolve_citation(
-    action: LegislationActionParse, parent_actions: List[LegislationActionParse]
+    action: LegislationActionParse,
+    parent_actions: List[LegislationActionParse],
+    default_title: Optional[str] = None,
+    last_title: Optional[str] = None,
 ) -> Optional[str]:
     """
     Combines the action's partial cite with those of its parents, stopping at the
     nearest complete cite. Returns None if there isn't enough context, or if the text
     names a section of an Act without saying where that is in the US Code.
+
+    default_title is the one that sections belong to when nothing around them says so,
+    last_title the one that was mentioned last.
     """
     partial = ""
-    needs_title = False
+    relative_to = None
     for current in [action, *reversed(parent_actions)]:
         if not current.citations:
             continue
         cite: CiteObject = current.citations[0]
         if cite["complete"]:
             base = cite["cite"]
-            if needs_title:
+            if relative_to == "context" and not cite.get("by_title"):
+                # The numbers are those of the Act that the parent cites
+                return None
+            if relative_to:
                 base = "/".join(base.split("/")[:4])
             return base + partial
-        if needs_title:
-            # We already know the section, so only the title matters now
-            continue
         if cite.get("relative_to") == "act":
             return None
+        if relative_to:
+            # We already know the section, so only the title matters now
+            continue
         partial = cite["cite"] + partial
-        needs_title = cite.get("relative_to") == "title"
-    return None
+        relative_to = cite.get("relative_to")
+    title = {"title": last_title, "context": default_title}.get(relative_to)
+    return f"/us/usc/t{title}{partial}" if title else None
 
 
 def locate_reference(
@@ -803,13 +845,16 @@ def apply_action(
     action: LegislationActionParse,
     parent_actions: List[LegislationActionParse],
     version_id: int,
+    default_title: Optional[str] = None,
 ):
     """
     Applies the action to the database, we pass in the parent actions so that we can use them for the citations
     that may indicate where the changes need to go.
     """
     actions = action.actions[0]
-    citation = resolve_citation(action, parent_actions)
+    citation = resolve_citation(
+        action, parent_actions, default_title, CONTEXT.last_title
+    )
     logging.debug(f"Applying action to {citation=}", extra={"action": actions})
 
     diffs: List[USCContentDiff] = []
@@ -839,6 +884,7 @@ def recursively_extract_actions(
     content: LegislationContent,
     parent_actions: List[LegislationActionParse] = [],
     version_id: int = 0,
+    default_title: Optional[str] = None,
 ):
     """
     Depth-first traversal of bill content that extracts actions and applies them.
@@ -866,6 +912,9 @@ def recursively_extract_actions(
             # Quotes are separate entities than the action that they come from
             # For our purposes, the quote insertion happens on the tag that the quote is attached to
             return
+        default_title = CONTEXT.default_titles.get(
+            content.legislation_content_id, default_title
+        )
         new_action = None
         # Children always inherit the context, even when this text means nothing to us
         new_parents = parent_actions
@@ -883,14 +932,21 @@ def recursively_extract_actions(
                 PARSER_SESSION.add(new_action)
                 PARSER_SESSION.flush()
                 apply_action(
-                    content_by_parent_id, new_action, parent_actions, version_id
+                    content_by_parent_id,
+                    new_action,
+                    parent_actions,
+                    version_id,
+                    default_title,
                 )
                 new_parents = [*parent_actions, new_action]
+            CONTEXT.last_title = (
+                find_last_title(content.content_str) or CONTEXT.last_title
+            )
 
         # Continue to recurse
         for child in content_by_parent_id[content.legislation_content_id]:
             recursively_extract_actions(
-                content_by_parent_id, child, new_parents, version_id
+                content_by_parent_id, child, new_parents, version_id, default_title
             )
 
 
@@ -900,7 +956,8 @@ def parse_bill_for_actions(legislation_version: LegislationVersion):
     all its content from the database, builds a parent→children lookup, and
     kicks off recursive action extraction with version-filtered queries.
     """
-    global PARSER_SESSION
+    global PARSER_SESSION, CONTEXT
+    CONTEXT = BillContext()
     if PARSER_SESSION is None:
         PARSER_SESSION = get_scoped_session()
     PARSER_SESSION.rollback()
@@ -936,6 +993,9 @@ def parse_bill_for_actions(legislation_version: LegislationVersion):
             ):
                 # Retrieve all the content for the legislation version
                 contents = get_bill_contents(legislation_version.legislation_version_id)
+
+                contents.sort(key=lambda x: x.legislation_content_id)
+                CONTEXT.default_titles = find_default_titles(contents)
 
                 # Put into a dict by parent
                 # This will constitute our traversal of the tree
