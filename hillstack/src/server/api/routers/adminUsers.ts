@@ -86,6 +86,7 @@ export const adminUsersRouter = createTRPCRouter({
 						coalesce(u.role, 'user') AS role,
 						u.created_at,
 						i.user_id AS legacy_id,
+						i.user_image IS NOT NULL AS has_legacy,
 						coalesce(i.user_auth_cookie IS NOT NULL
 							AND i.user_auth_expiration > now()::timestamp, false)
 							AS legacy_signed_in
@@ -96,7 +97,7 @@ export const adminUsersRouter = createTRPCRouter({
 				SELECT a.email, a.id, a.name, a.role, a.created_at,
 					s.last_sign_in,
 					(coalesce(s.active, false) OR a.legacy_signed_in) AS signed_in,
-					a.legacy_id IS NOT NULL AS has_legacy,
+					coalesce(a.has_legacy, false) AS has_legacy,
 					(SELECT count(*)::int FROM sensitive.user_llm_query q
 						WHERE q.user_id = a.legacy_id) AS questions,
 					b.created_at AS blocked_at,

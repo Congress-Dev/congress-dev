@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { getIdentPatterns } from '~/server/api/helpers/uscIdent';
+import { ensureUserIdent } from '~/server/api/helpers/userIdent';
 import { createTRPCRouter, privateProcedure } from '~/server/api/trpc';
 
 const FASTAPI_URL = process.env.FASTAPI_URL ?? 'http://localhost:8080';
@@ -48,6 +49,7 @@ export const userRouter = createTRPCRouter({
 					},
 				});
 			} else {
+				await ensureUserIdent(ctx.db, ctx.user);
 				await ctx.db.user_legislation.create({
 					data: {
 						legislation_id: input.legislation_id,
@@ -99,6 +101,7 @@ export const userRouter = createTRPCRouter({
 					},
 				});
 			} else {
+				await ensureUserIdent(ctx.db, ctx.user);
 				await ctx.db.user_legislator.create({
 					data: {
 						bioguide_id: input.bioguide_id,
@@ -297,6 +300,7 @@ export const userRouter = createTRPCRouter({
 				});
 				interestId = existing.user_interest_id;
 			} else {
+				await ensureUserIdent(ctx.db, ctx.user);
 				const created = await ctx.db.user_interest.create({
 					data: {
 						user_id: ctx.user.email,

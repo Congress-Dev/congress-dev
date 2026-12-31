@@ -1,6 +1,7 @@
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
 import LoginIcon from '@mui/icons-material/Login';
 import LogoutIcon from '@mui/icons-material/Logout';
+import TrackChangesIcon from '@mui/icons-material/TrackChanges';
 import {
 	Avatar,
 	Box,
@@ -36,6 +37,11 @@ export function Profile() {
 
 	const settings = session
 		? [
+				{
+					title: 'Tracking',
+					action: () => router.push('/user/tracking'),
+					icon: TrackChangesIcon,
+				},
 				...adminSettings,
 				{ title: 'Logout', action: signOut, icon: LogoutIcon },
 			]
