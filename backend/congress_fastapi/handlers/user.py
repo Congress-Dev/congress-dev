@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import hashlib
 from typing import List
 
-from sqlalchemy import select, update, join, delete, func, literal, or_
+from sqlalchemy import select, update, join, delete, func, literal
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
@@ -25,6 +25,7 @@ from congress_db.models import (
     UserUSCContent,
     UserUSCContentFolder as UserUSCContentFolderDB,
 )
+from congress_db.usc_idents import is_at_or_below
 from congress_fastapi.handlers.legislation.search import get_bill_sponsor
 from congress_fastapi.db.postgres import get_database
 from congress_fastapi.models.user import (
@@ -428,6 +429,9 @@ async def handle_get_usc_tracking_results(user_id: str, folder_id: int):
     )
     result = await database.fetch_all(query)
     idents = [x[0] for x in result]
+    if not idents:
+        return {"legislation": []}
+
     usc_content_alias = aliased(USCContent)
     usc_content_diff_alias = aliased(USCContentDiff)
     legislation_version_alias = aliased(LegislationVersion)
@@ -466,7 +470,7 @@ async def handle_get_usc_tracking_results(user_id: str, folder_id: int):
             Legislation.legislation_type,
             Legislation.chamber,
         )
-        .where(or_(*[USCContent.usc_ident.ilike(ident) for ident in idents]))
+        .where(is_at_or_below(USCContent.usc_ident, idents))
     )
 
     results = await database.fetch_all(query)
