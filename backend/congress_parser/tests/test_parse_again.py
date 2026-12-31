@@ -16,7 +16,7 @@ from congress_db.models import (
     USCSection,
     Version,
 )
-from congress_db.releases import get_release_for
+from congress_db.releases import find_bill_date, get_release_for
 from congress_parser.actions import parser as action_parser
 from congress_parser.importers.actions import (
     count_failures,
@@ -135,6 +135,24 @@ def test_update_release(session, code, bill):  # noqa: F811
     assert session.get(Version, bill.version_id).base_id == old
     # Section 10 isn't in that release
     assert count_rows(session, bill)[:3] == [0, 0, 0]
+
+
+def test_bill_without_a_date(session, bill):
+    bill.effective_date = None
+    bill.created_at = datetime.datetime(2026, 12, 1)
+    session.commit()
+    assert find_bill_date(session, bill) == datetime.date(2026, 12, 1)
+    for day in [5, 9]:
+        session.add(
+            LegislationVersion(
+                legislation_id=bill.legislation_id,
+                effective_date=datetime.date(2026, 1, day),
+            )
+        )
+    session.commit()
+    assert find_bill_date(session, bill) == datetime.date(2026, 1, 9)
+    bill.effective_date = datetime.date(2026, 1, 2)
+    assert find_bill_date(session, bill) == datetime.date(2026, 1, 2)
 
 
 def test_releases_are_never_cleared(session, code, bill):  # noqa: F811

@@ -36,7 +36,7 @@ from congress_parser.utils.cite_parser import (
     find_last_title,
     parse_text_for_cite,
 )
-from congress_db.releases import get_release_for
+from congress_db.releases import find_bill_date, get_release_for
 from congress_db.session import Session, get_scoped_session
 
 from sqlalchemy import delete, func, select, update
@@ -63,7 +63,7 @@ PARSER_SESSION = None
 
 # Increase this when the same bill would get other diffs, and parse the bills again with
 # python3 -m congress_parser.importers.actions --outdated
-PARSER_VERSION = 1
+PARSER_VERSION = 2
 
 
 class BillContext:
@@ -440,7 +440,7 @@ def parse_bill_for_actions(
         try:
             # Two runs at the same time would store everything twice
             query = (
-                select(LegislationVersion.effective_date)
+                select(LegislationVersion.legislation_version_id)
                 .where(
                     LegislationVersion.legislation_version_id
                     == legislation_version.legislation_version_id
@@ -456,7 +456,8 @@ def parse_bill_for_actions(
             if version.base_id is None:
                 raise ValueError("The version of the bill is a US Code release")
             if update_release:
-                release = get_release_for(PARSER_SESSION, row.effective_date)
+                bill_date = find_bill_date(PARSER_SESSION, legislation_version)
+                release = get_release_for(PARSER_SESSION, bill_date)
                 version.base_id = release.version_id
             clear_parsed_bill(legislation_version, PARSER_SESSION)
             _parse_contents(legislation_version, version.base_id)

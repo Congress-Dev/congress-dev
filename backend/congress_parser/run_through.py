@@ -88,7 +88,7 @@ from congress_parser.metadata.sponsors import (
 
 from congress_parser.utils.logger import LogContext
 from congress_parser.utils.cite_parser import parse_action_for_cite, ActionObject
-from congress_db.releases import get_latest_release, get_release_for
+from congress_db.releases import find_bill_date, get_latest_release, get_release_for
 from congress_db.session import Session, init_session
 from congress_parser.translater import translate_paragraph
 
@@ -497,7 +497,9 @@ def parse_bill(
             new_bill_version.effective_date = find_effective_date(root)
             # Bills can be imported long after their date, when later laws have changed
             # what they amend
-            release = get_release_for(session, new_bill_version.effective_date)
+            release = get_release_for(
+                session, find_bill_date(session, new_bill_version)
+            )
             session.get(Version, new_vers_id).base_id = release.version_id
             if new_bill.title == UNKNOWN_TITLE:
                 new_bill.title = title
