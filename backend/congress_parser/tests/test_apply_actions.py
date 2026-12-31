@@ -477,3 +477,12 @@ def test_complete_import_without_date_is_kept(session, import_bill):
     assert import_bill() is None
     after = {x.legislation_content_id for x in session.query(LegislationContent)}
     assert after == before
+
+
+def test_completed_import_without_content_is_repeated(session, import_bill):
+    import_bill()
+    session.query(LegislationContent).delete()
+    session.query(Legislation).update({"title": run_through.UNKNOWN_TITLE})
+    session.commit()
+    assert import_bill() is not None
+    assert session.query(LegislationContent).count() == 3

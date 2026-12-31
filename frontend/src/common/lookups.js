@@ -30,6 +30,9 @@ export const versionSort = {
     eh: 9,
     ras: 10,
     rah: 10,
+    ris: 4,
+    cdh: 5,
+    rhuc: 10,
     enr: 11,
 };
 
@@ -54,6 +57,9 @@ export const versionToFull = {
     eh: "Engrossed",
     ras: "Referred w/Amendments",
     rah: "Referred w/Amendments",
+    ris: "Referral Instructions",
+    cdh: "Committee Discharged",
+    rhuc: "Returned to the House",
     enr: "Enrolled",
 };
 
@@ -68,6 +74,9 @@ export const initialVersionToFull = {
     "Engrossed Amendment": true,
     Engrossed: true,
     "Referred w/Amendments": true,
+    "Referral Instructions": true,
+    "Committee Discharged": true,
+    "Returned to the House": true,
     Enrolled: true,
 };
 

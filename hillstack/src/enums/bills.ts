@@ -20,4 +20,7 @@ export enum BillVersionEnum {
 	RAS = 'Referred w/Amendments',
 	RAH = 'Referred w/Amendments',
 	ENR = 'Enrolled',
+	RIS = 'Referral Instructions',
+	RHUC = 'Returned to the House',
+	CDH = 'Committee Discharged',
 }

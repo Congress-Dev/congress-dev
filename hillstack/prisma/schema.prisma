@@ -1090,6 +1090,9 @@ enum legislationversionenum {
   ES
   EH
   ENR
+  RIS
+  RHUC
+  CDH
 
   @@schema("public")
 }

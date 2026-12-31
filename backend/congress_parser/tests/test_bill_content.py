@@ -1,8 +1,17 @@
 """Tests for how run_through.py turns bill XML into LegislationContent"""
 
+from datetime import datetime
+
 from lxml import etree
 
-from congress_parser.run_through import count_structure, recursive_bill_content
+from congress_parser.run_through import (
+    UNKNOWN_TITLE,
+    count_structure,
+    find_body,
+    find_effective_date,
+    find_title,
+    recursive_bill_content,
+)
 
 
 class FakeSession:
@@ -69,3 +78,49 @@ def test_count_structure_never_exceeds_what_is_stored():
         <quoted-block id="Q"><section id="S2"><enum>2.</enum><text>y</text></section>
         </quoted-block></section><section id="S3"><text>z</text></section></legis-body>"""
     assert count_structure(etree.fromstring(xml)) <= len(parse(xml)) - 1
+
+
+ENGROSSED_AMENDMENT = b"""<amendment-doc>
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dublinCore>
+<dc:title>119 HR 1 EAS: Some Act: A Beginning</dc:title><dc:date>2025-07-02</dc:date>
+</dublinCore></metadata>
+<engrossed-amendment-form><action><action-date date="20250701">July 1, 2025</action-date>
+</action></engrossed-amendment-form>
+<engrossed-amendment-body>
+<section id="R" section-type="resolved"><text>That the bill do pass with the following</text>
+</section>
+<amendment><amendment-instruction><text>Strike all after the first word, and insert:</text>
+</amendment-instruction><amendment-block><section id="S1"><enum>1.</enum>
+<text>Section 5 of title 5, United States Code, is repealed.</text></section>
+</amendment-block></amendment>
+</engrossed-amendment-body></amendment-doc>"""
+
+
+def test_engrossed_amendment():
+    root = etree.fromstring(ENGROSSED_AMENDMENT)
+    session = FakeSession()
+    recursive_bill_content(None, find_body(root), 0, 1, session)
+    assert [(x.content_type, x.parent_id) for x in session.rows] == [
+        ("legis-body", None),
+        ("section", 1),
+        ("amendment", 1),
+        ("amendment-instruction", 3),
+        ("amendment-block", 3),
+        ("section", 5),
+    ]
+    assert session.rows[5].content_str.startswith("Section 5 of title 5")
+    assert find_title(root) == "Some Act: A Beginning"
+    assert find_effective_date(root) == datetime(2025, 7, 1)
+
+
+def test_title_and_date_without_metadata():
+    root = etree.fromstring(
+        """<bill><form><official-title>To name a post office the
+        <quote>Example</quote>.</official-title></form><legis-body/>
+        <attestation><attestation-date date="20251216">Passed</attestation-date>
+        </attestation></bill>"""
+    )
+    assert find_title(root) == 'To name a post office the "Example".'
+    assert find_effective_date(root) == datetime(2025, 12, 16)
+    assert find_effective_date(etree.fromstring("<bill/>")) is None
+    assert find_title(etree.fromstring("<bill/>")) == UNKNOWN_TITLE

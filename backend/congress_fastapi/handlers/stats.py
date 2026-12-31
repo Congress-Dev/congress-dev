@@ -62,6 +62,9 @@ async def handle_get_legislation_funnel():
         'ras': "Referred w/Amendments",
         'rah': "Referred w/Amendments",
         'enr': "Enrolled",
+        'ris': "Referral Instructions",
+        'rhuc': "Returned to the House",
+        'cdh': "Committee Discharged",
     }
 
     current_year = datetime.now().year

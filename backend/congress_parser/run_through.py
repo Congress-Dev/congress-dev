@@ -28,6 +28,19 @@ Bill XML structure (simplified):
         </legis-body>
     </bill>
 
+Engrossed amendments (eas, eah) are different documents, in which one chamber replaces the
+text of the other's bill:
+    <amendment-doc>
+        <engrossed-amendment-form>...</engrossed-amendment-form>
+        <engrossed-amendment-body>
+            <section section-type="resolved">...</section>
+            <amendment>
+                <amendment-instruction>...</amendment-instruction>
+                <amendment-block>sections, as in a legis-body</amendment-block>
+            </amendment>
+        </engrossed-amendment-body>
+    </amendment-doc>
+
 ZIP filename convention: BILLS-{congress}{chamber}{number}{version}.xml
     e.g. BILLS-118hr1234ih.xml = 118th Congress, House, bill 1234, Introduced in House
 """
@@ -70,7 +83,6 @@ from congress_db.models import (
     Congress,
 )
 from congress_parser.metadata.sponsors import (
-    extract_sponsors_from_form,
     extract_sponsors_from_api,
 )
 
@@ -190,8 +202,63 @@ def find_or_create_bill(bill_obj: dict, title: str, session: "SQLAlchemy.session
     return (new_bill, new_bill_version)
 
 
+# What a bill is called when its XML has no title
+UNKNOWN_TITLE = "Could not find"
+
+
+def find_title(root: Element) -> str:
+    """Title of the bill, from the metadata or else the official title on the form"""
+    # The metadata has titles like "119 HR 6644 EAH: 21st Century ROAD to Housing Act"
+    for element in root.xpath("//dublinCore/*[local-name() = 'title']"):
+        title = re.sub(r"^\d+ [A-Z][^:]*:", "", element.text or "").strip()
+        if title:
+            return title
+    for element in root.xpath("//official-title"):
+        title = " ".join(element_text(element).split())
+        if title:
+            return title
+    logging.error("Couldn't parse title")
+    return UNKNOWN_TITLE
+
+
+def find_effective_date(root: Element) -> Optional[datetime.datetime]:
+    """Date of the last action on the form of the bill, or else of the document"""
+    # Certain bill versions use <action-date date="..."> while others use
+    # <date>text</date>
+    form = "//*[self::form or self::engrossed-amendment-form]/action"
+    dates = root.xpath(f"{form}/action-date") + root.xpath(f"{form}/date")
+    values = [x for date in dates[-1:] for x in [date.get("date"), date.text]]
+    # Versions that passed a chamber often have no date on the form
+    values += root.xpath("//attestation-date/@date")
+    values += root.xpath("//dublinCore/*[local-name() = 'date']/text()")
+    for value in values:
+        try:
+            return parser.parse(value)
+        except (TypeError, ValueError, OverflowError):
+            continue
+    if values:
+        logging.error("Unable to parse date")
+    return None
+
+
+def find_body(root: Element) -> Optional[Element]:
+    """The element with the text of the bill"""
+    bodies = root.xpath("//legis-body") or root.xpath("//engrossed-amendment-body")
+    return bodies[0] if bodies else None
+
+
 # Tags that hold the text of the element they are in, rather than structure
 TEXT_TAG_REGEX = re.compile(r"content|chapeau|notes|text")
+
+
+# Structure of engrossed amendments, which often has no id
+AMENDMENT_TAGS = {"amendment", "amendment-instruction", "amendment-block"}
+
+
+def is_structure(element: Element) -> bool:
+    return len(element) > 0 and (
+        "id" in element.attrib or element.tag in AMENDMENT_TAGS
+    )
 
 
 def element_text(element: Element) -> str:
@@ -220,14 +287,19 @@ def recursive_bill_content(
         <continuation-text> (body text that resumes after the nested elements)
 
     Only elements with an "id" attribute are considered structural (sections,
-    subsections, paragraphs, etc.). Text after the first body text gets a record of its
+    subsections, paragraphs, etc.), and the parts of engrossed amendments. Text after the first body text gets a record of its
     own, so that it keeps its position. Records are flushed but not committed, so the
     caller can store a bill as a whole or not at all.
     """
     # Comments and processing instructions don't have a string as their tag
     children = [x for x in search_element if isinstance(x.tag, str)]
     content = LegislationContent(
-        content_type=search_element.tag,
+        # The rest of the site looks for the root of a bill by this name
+        content_type=(
+            "legis-body"
+            if search_element.tag == "engrossed-amendment-body"
+            else search_element.tag
+        ),
         parent_id=content_id,
         order_number=order,
         legislation_version_id=legis_version_id,
@@ -244,7 +316,7 @@ def recursive_bill_content(
                 content.content_str = element_text(child)
             else:
                 nested.append(child)
-        elif "id" in child.attrib and len(child) > 0:
+        elif is_structure(child):
             nested.append(child)
     session.add(content)
     session.flush()
@@ -280,10 +352,8 @@ def is_import_complete(
 ) -> bool:
     """
     Whether everything in the bill was stored. completed_at alone doesn't say, because
-    older imports didn't set it.
+    older imports didn't set it, or set it without storing anything.
     """
-    if bill_version.completed_at is not None:
-        return True
     stored = (
         session.query(LegislationContent)
         .filter(
@@ -292,8 +362,14 @@ def is_import_complete(
         )
         .count()
     )
-    # The legis-body has a record of its own
-    return stored >= sum(1 + count_structure(x) for x in root.xpath("//legis-body"))
+    body = find_body(root)
+    if body is None:
+        return True
+    if bill_version.completed_at is not None:
+        # Engrossed amendments used to be completed without their text
+        return stored > 0
+    # The body has a record of its own
+    return stored >= 1 + count_structure(body)
 
 
 def clear_incomplete_bill(
@@ -379,34 +455,16 @@ def parse_bill(
             found = check_for_existing_legislation_version(bill_obj)
             if found and is_import_complete(found, root, session):
                 logging.info(f"Skipping {archive_obj.get('file')}")
-                if found.effective_date is None:
-                    logging.info("Missing effective date, re-parsing")
-                    # Certain bill versions use <action-date date="..."> while
-                    # others use <date>text</date> — try both XPath patterns
-                    form_dates = root.xpath("//form/action/action-date") + root.xpath("//form/action/date")
-                    if len(form_dates) > 0:
-                        last_date = form_dates[-1]
-                        try:
-                            found.effective_date = parser.parse(
-                                last_date.get("date")
-                            )
-                        except:
-                            try:
-                                found.effective_date = parser.parse(last_date.text)
-                            except:
-                                logging.error("Unable to parse date")
-                    session.commit()
-                    session.flush()
+                stored = session.get(LegislationVersion, found.legislation_version_id)
+                if stored.effective_date is None:
+                    stored.effective_date = find_effective_date(root)
+                bill = session.get(Legislation, stored.legislation_id)
+                if bill.title == UNKNOWN_TITLE:
+                    bill.title = find_title(root)
+                session.commit()
                 return None
 
-            try:
-                title = root.xpath("//dublinCore")[0][0].text
-                if ":" in title:
-                    title = title.split(":")[-1].strip()
-            except:
-                logging.error("Couldn't parse title")
-                title = "Could not find"
-
+            title = find_title(root)
             logging.info(title)
             if found:
                 logging.warning("Previous import did not finish, importing again")
@@ -432,24 +490,11 @@ def parse_bill(
 
             new_vers_id = new_bill_version.version_id
             logging.debug(f"New bill has id {new_vers_id}")
-            form_dates = root.xpath("//form/action/action-date") + root.xpath("//form/action/date")
-            if len(form_dates) > 0:
-                last_date = form_dates[-1]
-                try:
-                    new_bill_version.effective_date = parser.parse(
-                        last_date.get("date")
-                    )
-                except:
-                    try:
-                        new_bill_version.effective_date = parser.parse(last_date.text)
-                    except:
-                        logging.error("Unable to parse date")
-            form_element = root.xpath("//form")
-            if len(form_element) > 0:
-                form_element = form_element[0]
+            new_bill_version.effective_date = find_effective_date(root)
+            if new_bill.title == UNKNOWN_TITLE:
+                new_bill.title = title
             # Fetching the sponsors can roll back, which must not undo the above
             session.commit()
-            # extract_sponsors_from_form(form_element, new_bill.legislation_id, session)
             # Versions of a bill are imported at the same time. Only one of them should
             # add the sponsor, so the others wait here until it commits
             session.query(Legislation.legislation_id).filter(
@@ -470,17 +515,17 @@ def parse_bill(
                     session,
                 )
             session.commit()
-            legis = root.xpath("//legis-body")
-            if len(legis) > 0:
+            body = find_body(root)
+            if body is not None:
                 recursive_bill_content(
                     None,
-                    legis[0],
+                    body,
                     0,
                     new_bill_version.legislation_version_id,
                     session,
                 )
             else:
-                logging.warning("Bill has no legis-body")
+                logging.warning("Bill has no text")
             new_bill_version.completed_at = datetime.datetime.now()
             session.commit()
             end_time = time.time()

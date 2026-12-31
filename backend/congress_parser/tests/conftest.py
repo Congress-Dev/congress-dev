@@ -12,7 +12,7 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
-from congress_db.models import Base
+from congress_db.models import Base, PromptsBase
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 
@@ -21,6 +21,7 @@ TABLES = """
     legislation_action_parse legislation_sponsorship legislator
     usc_release usc_chapter usc_section usc_content usc_content_diff usc_note
 """.split()
+PROMPT_TABLES = ["llm_provider", "llm_model", "llm_task", "prompt", "prompt_batch"]
 
 
 @pytest.fixture
@@ -32,11 +33,17 @@ def session():
     with admin.begin() as connection:
         connection.execute(text(f"CREATE SCHEMA {schema}"))
     # Without "public" in the search path, only the temporary schema can be reached
+    # The same goes for the tables that name their schema
     engine = create_engine(
         DATABASE_URL, connect_args={"options": f"-csearch_path={schema}"}
-    )
+    ).execution_options(schema_translate_map={"prompts": schema})
     Base.metadata.create_all(
         engine, tables=[Base.metadata.tables[x] for x in TABLES], checkfirst=False
+    )
+    PromptsBase.metadata.create_all(
+        engine,
+        tables=[PromptsBase.metadata.tables[f"prompts.{x}"] for x in PROMPT_TABLES],
+        checkfirst=False,
     )
     session = sessionmaker(bind=engine)()
     try:

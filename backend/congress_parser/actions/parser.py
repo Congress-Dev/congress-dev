@@ -699,7 +699,8 @@ def replace_section(
 
 def update_title(action: ActionObject, legislation_version_id: int) -> None:
     """Uses the bill's own short title as its title"""
-    if action.get("short_title") is None:
+    # Titles and subtitles of large bills have short titles too
+    if action.get("short_title") is None or action.get("context_type") != "Act":
         return
     get_legislation = (
         select(Legislation)
