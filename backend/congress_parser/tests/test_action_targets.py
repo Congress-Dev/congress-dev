@@ -46,8 +46,11 @@ def test_strike_emulation(to_strike, to_replace, target, multiple, expected):
         ("paragraphs (2), (3), and (5)", ["2", "3", "5"]),
         ("paragraphs (2) through (4)", ["2", "3", "4"]),
         ("subparagraphs (A) through (C)", ["A", "B", "C"]),
-        # Could be letters or roman numerals
-        ("clauses (i) through (iv)", []),
+        # The level tells letters and roman numerals apart
+        ("clauses (i) through (iv)", ["i", "ii", "iii", "iv"]),
+        ("subsections (h) through (j)", ["h", "i", "j"]),
+        ("items (aa) through (cc)", ["aa", "bb", "cc"]),
+        ("paragraphs (2A) through (4)", []),
     ],
 )
 def test_expand_references(text, expected):
@@ -90,6 +93,10 @@ def test_cites(text, expected):
         # The number of a section in an Act isn't its number in the US Code
         (["The X Act (42 U.S.C. 10) is amended-", "in section 5(a), by striking"], None),
         (["in subsection (a),"], None),
+        # Subsections are directly below the section
+        (["Section 5 (42 U.S.C. 10(b)) is amended-", "in subsection (c), by striking"], "/us/usc/t42/s10/c"),
+        (["Section 5 (42 U.S.C. 10) is amended-", "in subsection (b)-", "in subsection (c),", "in paragraph (1),"], "/us/usc/t42/s10/c/1"),
+        (["Title 5, United States Code, is amended-", "in section 922-", "in subsection (a),"], "/us/usc/t5/s922/a"),
         (["Title 5, United States Code, is amended-", "in section 9(a), by striking"], "/us/usc/t5/s9/a"),
         (["Section 45 of the Internal Revenue Code of 1986 is amended", "Section 46(a) of such Code is amended"], "/us/usc/t26/s46/a"),
         (["Title 5, United States Code, is amended-", "Section 9 of the X Act is amended"], None),

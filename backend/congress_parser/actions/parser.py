@@ -21,28 +21,31 @@ Key concepts:
 
 from congress_parser.utils.logger import LogContext
 from congress_parser.actions import ActionObject, ActionType, determine_action
-from congress_parser.actions.utils import expand_references, strike_emulation
-from sqlalchemy.orm import Session
+from congress_parser.actions.apply import (
+    Changes,
+    ClauseEditor,
+    EditError,
+    FailureReason,
+)
+from congress_parser.actions.edits import Edit, EditKind, amends_table, parse_edits
 from sqlalchemy.sql import Select
 from sqlalchemy import Table
 from congress_parser.utils.cite_parser import (
     CiteObject,
     find_default_title,
     find_last_title,
-    find_reference,
     parse_text_for_cite,
 )
 from congress_db.session import Session, get_scoped_session
 
-from sqlalchemy import or_, select, update
-from sqlalchemy.orm import aliased
-from sqlalchemy.sql import func
+from sqlalchemy import select, update
+from sqlalchemy.exc import SQLAlchemyError
 
 import logging
-import re
 
 from collections import defaultdict
-from typing import Callable, Dict, List, Optional
+from dataclasses import dataclass, replace
+from typing import Dict, List, Optional
 from congress_db.models import (
     Legislation,
     LegislationContent,
@@ -50,7 +53,6 @@ from congress_db.models import (
     LegislationVersion,
     USCChapter,
     USCContent,
-    USCContentDiff,
     USCSection,
     Version,
 )
@@ -66,6 +68,28 @@ class BillContext:
         self.last_title: Optional[str] = None
         # Titles that parts of the bill amend unless they say otherwise, by content id
         self.default_titles: Dict[int, str] = {}
+        self.changes = Changes()
+
+
+@dataclass(frozen=True)
+class Scope:
+    """What the clauses around a clause say about it, other than their citations"""
+
+    default_title: Optional[str] = None
+    # The clauses amend a table of contents
+    in_table: bool = False
+
+    def numbers_match(
+        self,
+        action: LegislationActionParse,
+        parent_actions: List[LegislationActionParse],
+    ) -> bool:
+        """Whether sections have the same number in the text as in the US Code"""
+        for current in [action, *reversed(parent_actions)]:
+            for cite in current.citations or []:
+                if cite["complete"]:
+                    return bool(cite.get("by_title"))
+        return True
 
 
 CONTEXT = BillContext()
@@ -140,46 +164,12 @@ def find_default_titles(contents: List[LegislationContent]) -> Dict[int, str]:
     return result
 
 
-def get_chapter_id(chapter: str) -> int:
-    query = select(USCChapter).where(USCChapter.short_title == chapter.zfill(2))
-    result = PARSER_SESSION.execute(query).first()[0]
-    return result.usc_chapter_id
-
-
-def get_cite_chapter_id(citation: str) -> int:
-    """Chapter for a cite like /us/usc/t42/s1395"""
-    return get_chapter_id(citation.split("/")[3].replace("t", ""))
-
-
-def find_content(citation: str, session: "Session") -> Optional[USCContent]:
-    query = select(USCContent).where(USCContent.usc_ident == citation)
-    result = session.execute(query).first()
-    if result is None:
-        logging.debug("Could not find content", extra={"usc_ident": citation})
-        return None
-    return result[0]
-
-
-def find_content_tree(citation: str, session: "Session") -> List[USCContent]:
-    """The cited content and everything below it, with the cited content first"""
-    query = (
-        select(USCContent)
-        .where(
-            or_(
-                USCContent.usc_ident == citation,
-                USCContent.usc_ident.like(f"{citation}/%"),
-            )
-        )
-        .order_by(func.length(USCContent.usc_ident), USCContent.usc_content_id)
-    )
-    return list(session.execute(query).scalars().all())
-
-
 def resolve_citation(
     action: LegislationActionParse,
     parent_actions: List[LegislationActionParse],
     default_title: Optional[str] = None,
     last_title: Optional[str] = None,
+    location: bool = False,
 ) -> Optional[str]:
     """
     Combines the action's partial cite with those of its parents, stopping at the
@@ -187,556 +177,39 @@ def resolve_citation(
     names a section of an Act without saying where that is in the US Code.
 
     default_title is the one that sections belong to when nothing around them says so,
-    last_title the one that was mentioned last.
+    last_title the one that was mentioned last. With location, the result is only where
+    the action makes its edits, without the first part that it edits.
     """
     partial = ""
     relative_to = None
+    # Whether the partial cite starts with a subsection, which is always directly below
+    # the section, whatever part of it the parents are about
+    from_section = False
     for current in [action, *reversed(parent_actions)]:
         if not current.citations:
             continue
         cite: CiteObject = current.citations[0]
+        own = cite["cite"]
+        if location and current is action:
+            own = cite.get("location", own)
         if cite["complete"]:
-            base = cite["cite"]
             if relative_to == "context" and not cite.get("by_title"):
                 # The numbers are those of the Act that the parent cites
                 return None
-            if relative_to:
-                base = "/".join(base.split("/")[:4])
-            return base + partial
+            depth = 4 if relative_to else 5 if from_section else None
+            return "/".join(own.split("/")[:depth]) + partial
         if cite.get("relative_to") == "act":
             return None
         if relative_to:
             # We already know the section, so only the title matters now
             continue
-        partial = cite["cite"] + partial
         relative_to = cite.get("relative_to")
+        if from_section:
+            own = "/".join(own.split("/")[:2]) if relative_to else ""
+        partial = own + partial
+        from_section = from_section or bool(own and cite.get("from_section"))
     title = {"title": last_title, "context": default_title}.get(relative_to)
     return f"/us/usc/t{title}{partial}" if title else None
-
-
-def locate_reference(
-    citation: str, path: List[str], session: "Session"
-) -> Optional[str]:
-    """
-    Finds the ident for a reference like "paragraph (2)" in a clause that was resolved
-    to the given citation. The citation may already include it, contain it, or point at
-    one of its siblings when the clause edits several of them.
-    """
-    if not path:
-        return None
-    suffix = "/" + "/".join(path)
-    if citation.endswith(suffix):
-        return citation
-    sibling = citation.rsplit("/", 1)[0] + suffix
-    for candidate in [citation + suffix, sibling]:
-        # Never climb out of the section
-        if len(candidate.split("/")) > 5 and find_content(candidate, session):
-            return candidate
-    logging.warning("Could not find reference", extra={"usc_ident": citation + suffix})
-    return None
-
-
-def edit_text(
-    citation: str,
-    edit: Callable[[str], str],
-    session: "Session",
-    *,
-    multiple: bool = False,
-    search_children: bool = True,
-) -> List[USCContentDiff]:
-    """
-    Applies a text edit to the cited content.
-
-    With multiple, everything below the citation is edited as well. Otherwise only one
-    piece of text is: the content itself, then its heading, and failing that whichever
-    of its descendants matches, provided there is exactly one.
-    """
-
-    def make_diff(content: USCContent) -> Optional[USCContentDiff]:
-        diff = USCContentDiff(
-            usc_content_id=content.usc_content_id,
-            usc_section_id=content.usc_section_id,
-            usc_chapter_id=get_cite_chapter_id(citation),
-        )
-        changed = False
-        for field in ["content_str", "heading"]:
-            current = getattr(content, field)
-            if not current:
-                continue
-            result = edit(current)
-            if result != current:
-                setattr(diff, field, result)
-                changed = True
-                if not multiple:
-                    break
-        return diff if changed else None
-
-    contents = find_content_tree(citation, session)
-    if len(contents) == 0 or contents[0].usc_ident != citation:
-        logging.debug("Could not find content", extra={"usc_ident": citation})
-        return []
-    if multiple:
-        return [x for x in map(make_diff, contents) if x is not None]
-
-    diff = make_diff(contents[0])
-    if diff is not None:
-        return [diff]
-    if search_children:
-        diffs = [x for x in map(make_diff, contents[1:]) if x is not None]
-        if len(diffs) == 1:
-            return diffs
-    logging.debug("Could not find the text to edit", extra={"usc_ident": citation})
-    return []
-
-
-def strike_text(
-    action: ActionObject,
-    citation: str,
-    session: "Session",
-    *,
-    multiple: bool = False,
-    end: bool = False,
-) -> List[USCContentDiff]:
-    to_strike: Optional[str] = action.get("to_remove_text")
-    to_replace: str = action.get("to_replace") or ""
-    if end:
-        to_strike = "." if action.get("remove_period") else ","
-        return replace_ending(to_strike, to_replace, citation, session)
-    if to_strike is None:
-        logging.debug("No strike text found")
-        return []
-    return edit_text(
-        citation,
-        lambda text: strike_emulation(to_strike, to_replace, text, multiple),
-        session,
-        multiple=multiple,
-    )
-
-
-def replace_ending(
-    ending: str, replacement: str, citation: str, session: "Session"
-) -> List[USCContentDiff]:
-    """Swaps the punctuation at the end of the cited content"""
-    return edit_text(
-        citation,
-        lambda text: (
-            text[: -len(ending)] + replacement if text.endswith(ending) else text
-        ),
-        session,
-        search_children=False,
-    )
-
-
-def insert_text(
-    action: ActionObject, act: ActionType, citation: str, session: "Session"
-) -> List[USCContentDiff]:
-    """Inserts text next to some existing text, or before the period at the end"""
-    to_insert: str = action["to_insert_text"]
-    if act == ActionType.INSERT_TEXT_BEFORE:
-        return replace_ending(".", f"{to_insert}.", citation, session)
-    if act == ActionType.INSERT_TEXT_AFTER:
-        anchor = action["to_remove_text"]
-        space = "" if to_insert[0] in ",.;:)" else " "
-        result = f"{anchor}{space}{to_insert}"
-    else:
-        anchor = action["target_text"]
-        space = "" if anchor[0] in ",.;:)" else " "
-        result = f"{to_insert}{space}{anchor}"
-    return edit_text(
-        citation, lambda text: strike_emulation(anchor, result, text, False), session
-    )
-
-
-def insert_text_end(
-    action: ActionObject, citation: str, session: "Session"
-) -> List[USCContentDiff]:
-    content = find_content(citation, session)
-    if content is None:
-        return []
-    # The regexes don't agree on which group holds the new text
-    to_insert_text = action.get("to_insert_text") or action.get("to_replace")
-    if to_insert_text is None:
-        logging.debug("No insert text")
-        return []
-    return [
-        USCContentDiff(
-            usc_content_id=content.usc_content_id,
-            usc_section_id=content.usc_section_id,
-            usc_chapter_id=get_cite_chapter_id(citation),
-            content_str=f"{content.content_str or ''} {to_insert_text}".strip(),
-        )
-    ]
-
-
-def redesignate(
-    action: ActionObject, citation: str, session: "Session"
-) -> List[USCContentDiff]:
-    """Changes the displayed designation, e.g. from (b) to (c)"""
-    old = expand_references(action["target"])
-    new = expand_references(action["redesignation"])
-    if not old or len(old) != len(new):
-        logging.warning("Could not pair up redesignations", extra={"action": action})
-        return []
-    diffs: List[USCContentDiff] = []
-    for old_name, new_name in zip(old, new):
-        ident = locate_reference(citation, [old_name], session)
-        content = find_content(ident, session) if ident else None
-        if content is None:
-            continue
-        display = content.section_display or f"({old_name})"
-        diffs.append(
-            USCContentDiff(
-                usc_content_id=content.usc_content_id,
-                usc_section_id=content.usc_section_id,
-                usc_chapter_id=get_cite_chapter_id(citation),
-                section_display=display.replace(old_name, new_name, 1),
-            )
-        )
-    return diffs
-
-
-def get_designation(section_display: Optional[str]) -> str:
-    """Bare designation as used in idents: "(d)" -> "d", "Sec. 10A." -> "10A" """
-    display = re.sub(r"^\s*sec(?:tion|\.)?\s+", "", section_display or "", flags=re.I)
-    return re.sub(r"[^\w-]", "", display)
-
-
-def _recursively_insert_content(
-    parent_content: USCContent,
-    order_number: int,
-    content_to_insert: LegislationContent,
-    content_by_parent_id: Dict[int, List[LegislationContent]],
-    version_id: int,
-    session: "Session",
-) -> List[USCContentDiff]:
-    """Creates the content, then everything below it, and returns their diffs"""
-    # Some content, such as flush text, has no designation at all
-    designation = (
-        get_designation(content_to_insert.section_display)
-        or content_to_insert.content_type
-    )
-    new_ident = f"{parent_content.usc_ident}/{designation}"
-
-    # Use empty heading/content for now
-    # When we create the diffs we add all the content, so the frontend will highlight it correctly
-    my_content = USCContent(
-        usc_ident=new_ident,
-        usc_section_id=parent_content.usc_section_id,
-        content_type=content_to_insert.content_type,
-        parent_id=parent_content.usc_content_id,
-        order_number=order_number,
-        heading=None,
-        content_str=None,
-        version_id=version_id,
-    )
-    session.add(my_content)
-    session.flush()
-    diffs = [
-        USCContentDiff(
-            usc_content_id=my_content.usc_content_id,
-            usc_section_id=my_content.usc_section_id,
-            usc_chapter_id=get_cite_chapter_id(new_ident),
-            heading=content_to_insert.heading,
-            content_str=content_to_insert.content_str,
-            version_id=version_id,
-            section_display=content_to_insert.section_display,
-        )
-    ]
-    children = content_by_parent_id[content_to_insert.legislation_content_id]
-    for index, child in enumerate(children):
-        diffs.extend(
-            _recursively_insert_content(
-                my_content, index, child, content_by_parent_id, version_id, session
-            )
-        )
-    return diffs
-
-
-def get_quoted_content(
-    action_parse: LegislationActionParse,
-    content_by_parent_id: Dict[int, List[LegislationContent]],
-) -> List[LegislationContent]:
-    """The top level content of the quoted-block that belongs to the action, if any"""
-    for child in content_by_parent_id[action_parse.legislation_content_id]:
-        if child.content_type == "quoted-block":
-            return content_by_parent_id[child.legislation_content_id]
-    logging.debug("Action has no quoted-block")
-    return []
-
-
-def insert_section_after(
-    action_parse: LegislationActionParse,
-    citation: str,
-    content_by_parent_id: Dict[int, List[LegislationContent]],
-    version_id: int,
-    session: "Session",
-) -> List[USCContentDiff]:
-    """
-    Inserts blank USCSections into the database, and then produces the diffs for them.
-    """
-    query = select(USCSection).where(USCSection.usc_ident == citation)
-    target_section: Optional[USCSection] = session.execute(query).scalars().first()
-    if target_section is None:
-        logging.debug("Could not find section", extra={"usc_ident": citation})
-        return []
-
-    created_diffs: List[USCContentDiff] = []
-    for root in get_quoted_content(action_parse, content_by_parent_id):
-        number = get_designation(root.section_display)
-        if root.content_type != "section" or not number:
-            logging.warning("Expected a section", extra={"type": root.content_type})
-            continue
-        new_citation = f"{target_section.usc_ident.rsplit('/', 1)[0]}/s{number}"
-        new_section = USCSection(
-            usc_ident=new_citation,
-            parent_id=target_section.parent_id,
-            heading=root.heading,
-            number=number,
-            version_id=version_id,
-            section_display=root.section_display,
-            usc_chapter_id=target_section.usc_chapter_id,
-            content_type="section",
-        )
-        session.add(new_section)
-        session.flush()
-        new_section_content = USCContent(
-            usc_ident=new_citation,
-            usc_section_id=new_section.usc_section_id,
-            content_type="{http://xml.house.gov/schemas/uslm/1.0}section",
-            parent_id=None,
-            order_number=0,
-            heading=root.heading,
-            content_str=None,
-            version_id=version_id,
-        )
-        session.add(new_section_content)
-        session.flush()
-        if root.content_str:
-            created_diffs.append(
-                USCContentDiff(
-                    usc_content_id=new_section_content.usc_content_id,
-                    usc_section_id=new_section.usc_section_id,
-                    usc_chapter_id=target_section.usc_chapter_id,
-                    content_str=root.content_str,
-                )
-            )
-        for index, child in enumerate(
-            content_by_parent_id[root.legislation_content_id]
-        ):
-            created_diffs.extend(
-                _recursively_insert_content(
-                    new_section_content,
-                    index,
-                    child,
-                    content_by_parent_id,
-                    version_id,
-                    session,
-                )
-            )
-    return created_diffs
-
-
-def find_last_child(
-    content: USCContent, session: "Session", *, skip_text: bool = False
-) -> Optional[USCContent]:
-    """With skip_text, ignores text that continues the content after its children"""
-    query = (
-        select(USCContent)
-        .where(USCContent.parent_id == content.usc_content_id)
-        .order_by(USCContent.order_number.desc())
-        .limit(1)
-    )
-    if skip_text:
-        # Rows that bills inserted don't always have a type
-        content_type = func.coalesce(USCContent.content_type, "")
-        query = query.where(
-            content_type.notlike("%}continuation"), content_type.notlike("%}proviso")
-        )
-    return session.execute(query).scalars().first()
-
-
-def insert_contents(
-    contents_to_insert: List[LegislationContent],
-    parent_content: USCContent,
-    sibling: Optional[USCContent],
-    content_by_parent_id: Dict[int, List[LegislationContent]],
-    version_id: int,
-    session: "Session",
-) -> List[USCContentDiff]:
-    """
-    Inserts bill content below the parent, after the sibling or else at the end.
-    """
-    last_child = find_last_child(parent_content, session)
-    # A new paragraph goes before the text that follows the list
-    sibling = sibling or find_last_child(parent_content, session, skip_text=True)
-    order_number = sibling.order_number + 1 if sibling else 0
-    # In the middle, everything shares the order of the next existing child, because
-    # counting up would move the new content past it. The views put changed content
-    # first in a tie, and new content is otherwise in order of its id.
-    is_last = last_child is None or (
-        sibling is not None and sibling.usc_content_id == last_child.usc_content_id
-    )
-    created_diffs: List[USCContentDiff] = []
-    for index, child in enumerate(contents_to_insert):
-        created_diffs.extend(
-            _recursively_insert_content(
-                parent_content,
-                order_number + (index if is_last else 0),
-                child,
-                content_by_parent_id,
-                version_id,
-                session,
-            )
-        )
-    return created_diffs
-
-
-def insert_subsection_after(
-    action_parse: LegislationActionParse,
-    citation: str,
-    content_by_parent_id: Dict[int, List[LegislationContent]],
-    version_id: int,
-    session: "Session",
-) -> List[USCContentDiff]:
-    """
-    Inserts the quoted content after the cited content, with the same parent
-    """
-    # TODO: Manage multiple versions
-    sibling = find_content(citation, session)
-    parent_content = find_content(citation.rsplit("/", 1)[0], session)
-    if sibling is None or parent_content is None:
-        logging.warning("Could not find parent content", extra={"usc_ident": citation})
-        return []
-    return insert_contents(
-        get_quoted_content(action_parse, content_by_parent_id),
-        parent_content,
-        sibling,
-        content_by_parent_id,
-        version_id,
-        session,
-    )
-
-
-def insert_subsection_end(
-    action_parse: LegislationActionParse,
-    citation: str,
-    content_by_parent_id: Dict[int, List[LegislationContent]],
-    version_id: int,
-    session: "Session",
-) -> List[USCContentDiff]:
-    """
-    Inserts the quoted content as the last children of the cited content
-    """
-    target = find_content(citation, session)
-    if target is None:
-        logging.warning("No target section found", extra={"usc_ident": citation})
-        return []
-    return insert_contents(
-        get_quoted_content(action_parse, content_by_parent_id),
-        target,
-        None,
-        content_by_parent_id,
-        version_id,
-        session,
-    )
-
-
-def strike_section(citation: str, session: "Session") -> List[USCContentDiff]:
-    # Create USCContentDiffs with the content_str and heading set to ""
-    query = select(USCContent).where(USCContent.usc_ident == citation)
-    target_section = session.execute(query).first()
-    if target_section is None:
-        logging.warning("Could not find target section", extra={"usc_ident": citation})
-        return []
-    target_section = target_section[0]
-    parent = aliased(USCContent)
-    child = aliased(USCContent)
-
-    # Recursive CTE to get all descendants
-    cte = (
-        select(parent.usc_content_id)
-        .where(
-            parent.usc_content_id == target_section.usc_content_id
-        )  # Replace target_id with the starting USCContent ID
-        .cte(name="descendants", recursive=True)
-    )
-
-    cte = cte.union_all(
-        select(child.usc_content_id).where(child.parent_id == cte.c.usc_content_id)
-    )
-
-    # Query to get all descendant IDs
-    query = select(cte.c.usc_content_id)
-    results = session.execute(query).scalars().all()
-
-    query = select(USCContent).where(USCContent.usc_content_id.in_(results))
-    contents = session.execute(query).all()
-
-    return [
-        USCContentDiff(
-            usc_content_id=x[0].usc_content_id,
-            usc_section_id=x[0].usc_section_id,
-            usc_chapter_id=get_cite_chapter_id(citation),
-            content_str="",
-            heading="",
-            section_display="",
-        )
-        for x in contents
-    ]
-
-
-def replace_section(
-    action_parse: LegislationActionParse,
-    citation: str,
-    content_by_parent_id: Dict[int, List[LegislationContent]],
-    version_id: int,
-    session: "Session",
-) -> List[USCContentDiff]:
-    """
-    Replaces the cited content with the quoted content.
-
-    The first quoted item takes the place of the cited content, so it keeps its ident.
-    The old children are struck and the new ones inserted after them.
-    """
-    quoted = get_quoted_content(action_parse, content_by_parent_id)
-    target = find_content(citation, session)
-    if not quoted or target is None:
-        # Striking without having the replacement would look like a repeal
-        logging.warning("Could not replace content", extra={"usc_ident": citation})
-        return []
-    replacement, *extra = quoted
-    diffs: List[USCContentDiff] = []
-    for diff in strike_section(citation, session):
-        if diff.usc_content_id == target.usc_content_id:
-            diff.section_display = target.section_display
-            diff.heading = replacement.heading or ("" if target.heading else None)
-            diff.content_str = replacement.content_str or ""
-        diffs.append(diff)
-
-    children = content_by_parent_id[replacement.legislation_content_id]
-    diffs.extend(
-        insert_contents(
-            children,
-            target,
-            None,
-            content_by_parent_id,
-            version_id,
-            session,
-        )
-    )
-    parent = find_content(citation.rsplit("/", 1)[0], session)
-    if extra and parent is not None:
-        diffs.extend(
-            insert_contents(
-                extra,
-                parent,
-                target,
-                content_by_parent_id,
-                version_id,
-                session,
-            )
-        )
-    return diffs
 
 
 def update_title(action: ActionObject, legislation_version_id: int) -> None:
@@ -761,122 +234,56 @@ def update_title(action: ActionObject, legislation_version_id: int) -> None:
     PARSER_SESSION.execute(query)
 
 
-# Some text matches both a specific action and a more general one. Applying both would
-# produce conflicting diffs, so the general one (key) gives way to the specific ones.
-SUPERSEDED_BY = {
-    ActionType.STRIKE_TEXT: [ActionType.STRIKE_TEXT_MULTIPLE],
-    ActionType.INSERT_END: [ActionType.INSERT_TEXT_END],
-    ActionType.STRIKE_SUBSECTION: [ActionType.STRIKE_SECTION_INSERT],
-    ActionType.STRIKE_PARAGRAPHS_MULTIPLE: [ActionType.STRIKE_SECTION_INSERT],
-}
-
-
-def create_diffs(
-    act: ActionType,
-    act_obj: ActionObject,
-    action: LegislationActionParse,
-    citation: str,
-    content_by_parent_id: Dict[int, List[LegislationContent]],
-    version_id: int,
-) -> List[USCContentDiff]:
-    """Produces the diffs for a single classified action at a resolved citation"""
-    session = PARSER_SESSION
-    if act == ActionType.STRIKE_TEXT:
-        return strike_text(act_obj, citation, session)
-    if act == ActionType.STRIKE_TEXT_MULTIPLE:
-        return strike_text(act_obj, citation, session, multiple=True)
-    if act == ActionType.STRIKE_END:
-        return strike_text(act_obj, citation, session, end=True)
-    if act in (
-        ActionType.INSERT_TEXT,
-        ActionType.INSERT_TEXT_AFTER,
-        ActionType.INSERT_TEXT_BEFORE,
-    ):
-        return insert_text(act_obj, act, citation, session)
-    if act == ActionType.INSERT_TEXT_END:
-        return insert_text_end(act_obj, citation, session)
-    if act == ActionType.REDESIGNATE:
-        return redesignate(act_obj, citation, session)
-    if act == ActionType.INSERT_END:
-        return insert_subsection_end(
-            action, citation, content_by_parent_id, version_id, session
-        )
-    if act == ActionType.INSERT_SECTION_AFTER:
-        # A cite of 5 parts is a whole section: /us/usc/t42/s1395
-        if len(citation.split("/")) > 5:
-            return insert_subsection_after(
-                action, citation, content_by_parent_id, version_id, session
-            )
-        return insert_section_after(
-            action, citation, content_by_parent_id, version_id, session
-        )
-    if act == ActionType.STRIKE_SUBSECTION:
-        # Without a confirmed target this would strike everything around it
-        target = locate_reference(
-            citation, find_reference(act_obj["to_remove_section"]), session
-        )
-        return strike_section(target, session) if target else []
-    if act == ActionType.STRIKE_PARAGRAPHS_MULTIPLE:
-        diffs: List[USCContentDiff] = []
-        for name in expand_references(act_obj["to_remove_sections"]):
-            target = locate_reference(citation, [name], session)
-            if target:
-                diffs.extend(strike_section(target, session))
-        return diffs
-    if act == ActionType.STRIKE_SECTION_INSERT:
-        target = locate_reference(citation, find_reference(act_obj["target"]), session)
-        if target is None:
-            return []
-        return replace_section(
-            action, target, content_by_parent_id, version_id, session
-        )
-    if act == ActionType.REPEAL:
-        # Only what the clause itself cites, never what surrounds it
-        return strike_section(citation, session) if action.citations else []
-    if act == ActionType.REPLACE_SECTION:
-        return replace_section(
-            action, citation, content_by_parent_id, version_id, session
-        )
-    return []
-
-
 def apply_action(
     content_by_parent_id: Dict[int, List[LegislationContent]],
     action: LegislationActionParse,
     parent_actions: List[LegislationActionParse],
     version_id: int,
-    default_title: Optional[str] = None,
-):
+    edits: List[Edit],
+    scope: Scope,
+) -> List[EditError]:
     """
-    Applies the action to the database, we pass in the parent actions so that we can use them for the citations
-    that may indicate where the changes need to go.
+    Applies the edits that the clause makes to the database. We pass in the parent actions
+    so that we can use them for the citations that may indicate where the changes need to
+    go. Returns why edits could not be made, if any.
     """
-    actions = action.actions[0]
-    citation = resolve_citation(
-        action, parent_actions, default_title, CONTEXT.last_title
-    )
-    logging.debug(f"Applying action to {citation=}", extra={"action": actions})
+    titles = {"default_title": scope.default_title, "last_title": CONTEXT.last_title}
+    base = resolve_citation(action, parent_actions, location=True, **titles)
+    cited = resolve_citation(action, parent_actions, **titles)
+    if scope.in_table:
+        return [EditError(FailureReason.TABLE_OF_CONTENTS)]
+    if base is None or cited is None:
+        return [EditError(FailureReason.CITE_UNRESOLVED)]
+    if len(base.split("/")) < 5 and not scope.numbers_match(action, parent_actions):
+        # The sections of an Act don't have the numbers of the title that it is in
+        return [EditError(FailureReason.CITE_UNRESOLVED, base)]
 
-    diffs: List[USCContentDiff] = []
-    for act, act_obj in actions.items():
+    editor = ClauseEditor(
+        PARSER_SESSION,
+        CONTEXT.changes,
+        content_by_parent_id,
+        action.legislation_content_id,
+        version_id,
+    )
+    failures: List[EditError] = []
+    for edit in edits:
+        logging.debug(f"Applying {edit=} to {base=}")
+        if edit.kind == EditKind.REPEAL and not (action.citations or edit.target):
+            # Only what the clause itself cites, never what surrounds it
+            failures.append(EditError(FailureReason.CITE_UNRESOLVED))
+            continue
         try:
-            if act == ActionType.SHORT_TITLE:
-                update_title(act_obj, action.legislation_version_id)
-            if citation is None:
-                continue
-            if any(x in actions for x in SUPERSEDED_BY.get(act, [])):
-                continue
-            diffs.extend(
-                create_diffs(
-                    act, act_obj, action, citation, content_by_parent_id, version_id
-                )
-            )
-        except Exception:
-            logging.exception(f"Unexpected failure while parsing action {act_obj}")
-    for diff in diffs:
-        diff.legislation_content_id = action.legislation_content_id
-        diff.version_id = version_id
-        PARSER_SESSION.add(diff)
+            editor.apply(edit, base, cited)
+        except EditError as error:
+            failures.append(error)
+        except SQLAlchemyError:
+            # The transaction is lost, so there is no point in going on
+            raise
+        except Exception as error:
+            logging.exception(f"Unexpected failure while applying {edit}")
+            failures.append(EditError(FailureReason.UNEXPECTED, repr(error)[:200]))
+    PARSER_SESSION.add_all(editor.diffs.values())
+    return failures
 
 
 def recursively_extract_actions(
@@ -884,7 +291,7 @@ def recursively_extract_actions(
     content: LegislationContent,
     parent_actions: List[LegislationActionParse] = [],
     version_id: int = 0,
-    default_title: Optional[str] = None,
+    scope: Scope = Scope(),
 ):
     """
     Depth-first traversal of bill content that extracts actions and applies them.
@@ -912,9 +319,9 @@ def recursively_extract_actions(
             # Quotes are separate entities than the action that they come from
             # For our purposes, the quote insertion happens on the tag that the quote is attached to
             return
-        default_title = CONTEXT.default_titles.get(
-            content.legislation_content_id, default_title
-        )
+        if content.legislation_content_id in CONTEXT.default_titles:
+            title = CONTEXT.default_titles[content.legislation_content_id]
+            scope = replace(scope, default_title=title)
         new_action = None
         # Children always inherit the context, even when this text means nothing to us
         new_parents = parent_actions
@@ -922,7 +329,12 @@ def recursively_extract_actions(
             # If it has content, then we can extract actions from it
             action_dict = determine_action(content.content_str)
             cite_list = parse_text_for_cite(content.content_str, action_dict)
-            if action_dict != {} or cite_list != []:
+            edits = parse_edits(content.content_str)
+            if amends_table(content.content_str):
+                scope = replace(scope, in_table=True)
+            elif cite_list and cite_list[0]["complete"]:
+                scope = replace(scope, in_table=False)
+            if action_dict != {} or cite_list != [] or edits:
                 new_action = LegislationActionParse(
                     legislation_content_id=content.legislation_content_id,
                     legislation_version_id=content.legislation_version_id,
@@ -931,12 +343,18 @@ def recursively_extract_actions(
                 )
                 PARSER_SESSION.add(new_action)
                 PARSER_SESSION.flush()
+                if ActionType.SHORT_TITLE in action_dict:
+                    update_title(
+                        action_dict[ActionType.SHORT_TITLE],
+                        content.legislation_version_id,
+                    )
                 apply_action(
                     content_by_parent_id,
                     new_action,
                     parent_actions,
                     version_id,
-                    default_title,
+                    edits,
+                    scope,
                 )
                 new_parents = [*parent_actions, new_action]
             CONTEXT.last_title = (
@@ -946,7 +364,7 @@ def recursively_extract_actions(
         # Continue to recurse
         for child in content_by_parent_id[content.legislation_content_id]:
             recursively_extract_actions(
-                content_by_parent_id, child, new_parents, version_id, default_title
+                content_by_parent_id, child, new_parents, version_id, scope
             )
 
 

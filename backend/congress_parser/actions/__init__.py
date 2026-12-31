@@ -235,6 +235,44 @@ for action in regex_holder:
     regex_holder[action] = [re.compile(x, flags=re.I) for x in regex_holder[action]]
 
 
+# Text without any of these words can't match the patterns of the action. Looking for a
+# word is much faster than trying the patterns, and most text has none of them.
+REQUIRED_WORDS = {
+    ActionType.SHORT_TITLE: ["may be cited as"],
+    ActionType.PURPOSE: ["the purpose of this act"],
+    ActionType.CONGRESS_FINDS: ["congress finds"],
+    ActionType.REPLACE_SECTION: ["to read as follows"],
+    ActionType.IN_CONTEXT: ["in "],
+    ActionType.AMEND_MULTIPLE: ["amended"],
+    ActionType.STRIKE_TEXT: ["striking"],
+    ActionType.STRIKE_END: ["striking"],
+    ActionType.STRIKE_TEXT_MULTIPLE: ["striking"],
+    ActionType.STRIKE_INSERT_SECTION: ["striking"],
+    ActionType.INSERT_SECTION_AFTER: ["inserting after"],
+    ActionType.INSERT_END: ["insert the following", "adding at the end"],
+    ActionType.INSERT_TEXT_AFTER: ["inserting"],
+    ActionType.INSERT_TEXT_BEFORE: ["inserting before"],
+    ActionType.INSERT_TEXT: ["inserting"],
+    ActionType.INSERT_TEXT_END: ["adding"],
+    ActionType.STRIKE_SECTION_INSERT: ["striking"],
+    ActionType.STRIKE_SUBSECTION: ["striking"],
+    ActionType.STRIKE_PARAGRAPHS_MULTIPLE: ["striking"],
+    ActionType.REDESIGNATE: ["redesignating"],
+    ActionType.REPEAL: ["repealed"],
+    ActionType.EFFECTIVE_DATE: ["enactment", "effective date", "taxable years", "effect"],
+    ActionType.SUNSET: ["shall cease to", "shall expire", "shall terminate"],
+    ActionType.TABLE_OF_CONTENTS: ["the table of contents"],
+    ActionType.TABLE_OF_CHAPTERS: ["the table of chapters"],
+    ActionType.INSERT_CHAPTER_AT_END: ["new chapter"],
+    ActionType.TERM_DEFINITION: ["the term "],
+    ActionType.TERM_DEFINITION_SECTION: ["the term "],
+    ActionType.TERM_DEFINITION_REF: ["the term "],
+    ActionType.FINANCIAL: ["$"],
+    ActionType.TRANSFER_FUNDS: ["notwithstanding", "there is appropriated"],
+    ActionType.RECISSION: ["rescinded"],
+}
+
+
 class Action(TypedDict):
     action_type: ActionType
 
@@ -284,7 +322,12 @@ def determine_action(text: str) -> Dict[ActionType, Action]:
     actions = {}
     text = unidecode(text).replace("--", "-")
 
+    lower_text = text.lower()
+
     for action in regex_holder:
+        words = REQUIRED_WORDS.get(action)
+        if words and not any(x in lower_text for x in words):
+            continue
         c = 0
         for reg in regex_holder[action]:
             res = reg.search(text)

@@ -30,7 +30,7 @@ from unidecode import unidecode
 cite_contexts = {"last_title": None}
 
 # A section number with its optional subsections, like "101", "1396r-8" or "101(a)(1)"
-SECTION_NUMBER = r"(?P<section>\d[\w-]*(?:\([^()]*\))*)"
+SECTION_NUMBER = r"(?P<section>\d\w*(?:-\w+)*(?:\([^()]*\))*)"
 
 # "Section 101(a) of title 42, United States Code" → full cite
 SEC_TITLE_REGEX = re.compile(
@@ -226,14 +226,14 @@ def find_reference(text: str) -> List[str]:
     return re.findall(r"\((\w+)\)", match["path"]) if match else []
 
 
-def find_target_path(text: str) -> List[str]:
+def find_target_path(text: str, *, include_edited: bool = True) -> List[str]:
     """
     Works out which part of a section a clause edits, from outermost to innermost.
 
     References before the verb say where the edit happens, in either order ("clause
     (i) of paragraph (2)" or "in paragraph (2), clause (i)"). The first one after the
-    verb is what gets edited ("by striking subparagraph (B)"). Expects quoted text to
-    have been removed already.
+    verb is what gets edited ("by striking subparagraph (B)"), which can be left out.
+    Expects quoted text to have been removed already.
     """
     text = MATTER_REGEX.sub("matter", text)
     verb = EDIT_VERB_REGEX.search(text)
@@ -245,15 +245,34 @@ def find_target_path(text: str) -> List[str]:
         level = REFERENCE_LEVELS.index(match["level"].lower())
         by_level.setdefault(level, re.findall(r"\((\w+)\)", match["path"]))
     path = [part for level in sorted(by_level) for part in by_level[level]]
-    if verb:
+    if verb and include_edited:
         path += find_reference(text[verb.end() :])
     return path
 
 
-def append_path(cite: str, path: List[str]) -> str:
-    """Adds the path to the cite, unless the cite already ends with it"""
+def starts_at_subsection(text: str) -> bool:
+    """Whether the path that find_target_path() returns starts with a subsection"""
+    text = MATTER_REGEX.sub("matter", text)
+    verb = EDIT_VERB_REGEX.search(text)
+    location = text[: verb.start()] if verb else text
+    levels = [x["level"].lower() for x in REFERENCE_REGEX.finditer(location)]
+    if not levels and verb:
+        edited = REFERENCE_REGEX.search(text[verb.end() :])
+        levels = [edited["level"].lower()] if edited else []
+    return "subsection" in levels
+
+
+def append_path(cite: str, path: List[str], from_section: bool = False) -> str:
+    """
+    Adds the path to the cite, unless the cite already ends with it. With from_section,
+    the path starts directly below the section.
+    """
     suffix = "".join(f"/{x}" for x in path)
-    return cite if cite.endswith(suffix) else cite + suffix
+    if cite.endswith(suffix):
+        return cite
+    if from_section and cite.startswith("/us/usc/") and "/note" not in cite:
+        cite = "/".join(cite.split("/")[:5])
+    return cite + suffix
 
 
 def section_to_path(section: str) -> str:
@@ -269,7 +288,7 @@ def split_section_text(text: str) -> List[str]:
 
 # The section in "(42 U.S.C. 1395(b)(2) note; Public Law 101-1)", without the rest
 CITED_SECTION_REGEX = re.compile(
-    r"\s*(?P<number>\d[\w-]*)(?P<path>(?:\s?\([^()]*\))*)\s*(?P<rest>et seq|note)?",
+    r"\s*(?P<number>\d\w*(?:-\w+)*)(?P<path>(?:\s?\([^()]*\))*)\s*(?P<rest>et seq|note)?",
     re.IGNORECASE,
 )
 
@@ -325,6 +344,11 @@ class CiteObject(TypedDict):
     text: str
     cite: str
     complete: bool
+    # The cite without the first part that gets edited: "in subsection (a), by striking
+    # paragraph (1)" has "/a/1" as its cite and "/a" as its location
+    location: str
+    # Whether a partial cite starts with a subsection
+    from_section: bool
 
 
 class SectionCiteObject(CiteObject, total=False):
@@ -380,13 +404,17 @@ def parse_text_for_cite(
     unquoted = normalize_text(text)
     target_text = AS_AMENDED_REGEX.sub("", unquoted)
     path = find_target_path(target_text)
+    location = find_target_path(target_text, include_edited=False)
+    from_section = starts_at_subsection(target_text)
 
     def make_cite(cite: str, **values) -> List[CiteObject]:
         complete = cite.startswith("/us/usc/")
         return [
             {
                 "text": text,
-                "cite": append_path(cite, path),
+                "cite": append_path(cite, path, from_section),
+                "location": append_path(cite, location, from_section),
+                "from_section": from_section,
                 "complete": complete,
                 **values,
             }
