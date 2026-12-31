@@ -44,6 +44,8 @@ class FailureReason(str, Enum):
     TARGET_TEXT_NOT_FOUND = "TARGET_TEXT_NOT_FOUND"
     # It's there more than once, and the clause doesn't say which one
     TARGET_TEXT_AMBIGUOUS = "TARGET_TEXT_AMBIGUOUS"
+    # The new text is there already, from another clause or because it has become law
+    ALREADY_DONE = "ALREADY_DONE"
     # The new text isn't in the bill, or not where we expect it
     NO_QUOTED_TEXT = "NO_QUOTED_TEXT"
     # We don't store tables of contents or, in this release, statutory notes
@@ -708,12 +710,30 @@ class ClauseEditor:
         if remaining.strip():
             self.change(last, content_str=remaining.lstrip())
 
+    def is_next_to(
+        self, text: str, place: Tuple[USCContent, str, int, int], before: bool
+    ) -> bool:
+        """Whether the text is already before or after the place"""
+        content, name, start, end = place
+        value = self.changes.get(content, name)
+        for found_start, found_end in find_spans(text, value):
+            between = value[found_end:start] if before else value[end:found_start]
+            in_order = found_end <= start if before else found_start >= end
+            if in_order and not between.strip():
+                return True
+        return False
+
     def insert_text(self, edit: Edit, contents: List[USCContent], text: str) -> None:
         """Inserts text next to some existing text"""
         assert edit.target is not None
-        for content, name, start, end in reversed(
-            self.find_anchor(edit, contents, edit.target)
-        ):
+        places = [
+            x
+            for x in self.find_anchor(edit, contents, edit.target)
+            if not self.is_next_to(text, x, edit.before)
+        ]
+        if not places:
+            raise EditError(FailureReason.ALREADY_DONE, contents[0].usc_ident)
+        for content, name, start, end in reversed(places):
             value = self.changes.get(content, name)
             if edit.before:
                 space = "" if value[start] in ",.;:)" else " "

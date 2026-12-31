@@ -134,6 +134,9 @@ def test_find_sentences():
             {"b/1": "one", "b/2": "two and"},
         ),
         ("by striking subsections (b) and (c).", {"b": "", "b/1": "", "b/2": "", "c": ""}),
+        # Already there
+        ('in subsection (a), by inserting "General" after "Attorney";', {}),
+        ('in subsection (a), by inserting "Attorney" before "General";', {}),
         # "Attorney General" is only in (a), but "one" is in both (b) and (b)(1)
         ('by striking "Attorney General" and inserting "Major";', {"a": "The Major shall act."}),
         ('by striking "one";', {}),
