@@ -23,6 +23,12 @@ import qs from "query-string";
 
 import { PreferenceEnum, PreferenceContext, ThemeContext } from "context";
 
+import {
+    CONGRESSES,
+    DEFAULT_BILL_CONGRESSES,
+    ordinal,
+    toggleCongress,
+} from "common/congresses";
 import { initialVersionToFull, versionToFull } from "common/lookups";
 import { getSearchTagOptions } from "common/api";
 import { BillSearchContent, CollapsibleSection, Paginator } from "components";
@@ -47,7 +53,7 @@ function BillSearch(props) {
 
 
     const [currentSearch, setCurrentSearch] = useState({
-        congress: searchParams.get("congress") || "119",
+        congress: searchParams.get("congress") || DEFAULT_BILL_CONGRESSES,
         chamber: lodash
             .keys(lodash.pickBy(chamberButtons, (value) => value))
             .join(","),
@@ -350,62 +356,24 @@ function BillSearch(props) {
                     title="Session of Congress"
                     collapsed={collapsed}
                 >
-                    <Checkbox
-                        checked={currentSearch.congress.includes("119")}
-                        label="119th"
-                        onChange={() => {
-                            const cong = currentSearch.congress
+                    {CONGRESSES.map((congress) => (
+                        <Checkbox
+                            key={congress}
+                            checked={currentSearch.congress
                                 .split(",")
-                                .filter((value) => {
-                                    return value != "";
-                                });
-                            if (cong.includes("119")) {
+                                .includes(congress)}
+                            label={ordinal(Number(congress))}
+                            onChange={() => {
                                 setCurrentSearch({
                                     ...currentSearch,
-                                    congress: cong
-                                        .filter((value) => {
-                                            return (
-                                                value != "119" && value != ""
-                                            );
-                                        })
-                                        .join(","),
+                                    congress: toggleCongress(
+                                        currentSearch.congress,
+                                        congress,
+                                    ),
                                 });
-                            } else {
-                                cong.push("119");
-                                setCurrentSearch({
-                                    ...currentSearch,
-                                    congress: cong.join(","),
-                                });
-                            }
-                        }}
-                    />
-                    <Checkbox
-                        checked={currentSearch.congress.includes("118")}
-                        label="118th"
-                        onChange={() => {
-                            const cong = currentSearch.congress
-                                .split(",")
-                                .filter((value) => {
-                                    return value != "";
-                                });
-                            if (cong.includes("118")) {
-                                setCurrentSearch({
-                                    ...currentSearch,
-                                    congress: cong
-                                        .filter((value) => {
-                                            return value != "118";
-                                        })
-                                        .join(","),
-                                });
-                            } else {
-                                cong.push("118");
-                                setCurrentSearch({
-                                    ...currentSearch,
-                                    congress: cong.join(","),
-                                });
-                            }
-                        }}
-                    />
+                            }}
+                        />
+                    ))}
                 </CollapsibleSection>
                 <CollapsibleSection
                     title="Chamber of Origin"

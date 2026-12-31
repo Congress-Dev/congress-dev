@@ -22,6 +22,12 @@ import {
 import qs from "query-string";
 
 import { getCommittees } from "common/api";
+import {
+    CONGRESSES,
+    CURRENT_CONGRESS,
+    LAST_TWO_CONGRESSES,
+    ordinal,
+} from "common/congresses";
 import { CollapsibleSection, Paginator } from "components";
 import CommitteeCard from "components/committee-card";
 import "./styles.scss";
@@ -41,14 +47,14 @@ function CommitteeSearch(props) {
     const [committees, setCommittees] = useState([]);
     const [loading, setLoading] = useState(false);
     const [congressFilter, setCongressFilter] = useState(
-        searchParams.get("congress") || "118,119"
+        searchParams.get("congress") || LAST_TWO_CONGRESSES
     );
     const [committeeTypeFilter, setCommitteeTypeFilter] = useState(
         searchParams.get("committee_type") || ""
     );
 
     const [currentSearch, setCurrentSearch] = useState({
-        congress: searchParams.get("congress") || "118,119",
+        congress: searchParams.get("congress") || LAST_TWO_CONGRESSES,
         chamber: lodash
             .keys(lodash.pickBy(chamberButtons, (value) => value))
             .filter(Boolean),
@@ -189,9 +195,14 @@ function CommitteeSearch(props) {
     }
 
     const congressOptions = [
-        { value: "118,119", label: "118th & 119th Congress" },
-        { value: "119", label: "119th Congress" },
-        { value: "118", label: "118th Congress" },
+        {
+            value: LAST_TWO_CONGRESSES,
+            label: `${ordinal(CURRENT_CONGRESS - 1)} & ${ordinal(CURRENT_CONGRESS)} Congress`,
+        },
+        ...CONGRESSES.map((congress) => ({
+            value: congress,
+            label: `${ordinal(Number(congress))} Congress`,
+        })),
         { value: "117", label: "117th Congress" },
         { value: "116", label: "116th Congress" },
     ];
