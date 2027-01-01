@@ -10,11 +10,11 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { formatCitation } from '~/utils/uscCitation';
 import {
+	type ActivityBill,
 	type ActivityEvent,
 	type EventType,
 	formatDay,
 	getEvents,
-	type TrackedBill,
 } from './utils';
 
 const PAGE_SIZE = 50;
@@ -48,7 +48,9 @@ function Event({ event }: { event: ActivityEvent }) {
 					>
 						{`${bill.number} ${bill.title}`}
 					</MuiLink>
-					{` changes ${bill.sections.map(formatCitation).join(', ')}`}
+					{bill.sections.length
+						? ` changes ${bill.sections.map(formatCitation).join(', ')}`
+						: ', which you follow'}
 				</Typography>
 				<MuiLink component={Link} href={link.href} underline='hover'>
 					{link.label}
@@ -58,7 +60,7 @@ function Event({ event }: { event: ActivityEvent }) {
 	);
 }
 
-export function ActivityFeed({ bills }: { bills: TrackedBill[] }) {
+export function ActivityFeed({ bills }: { bills: ActivityBill[] }) {
 	const [type, setType] = useState<EventType | null>(null);
 	const [limit, setLimit] = useState(PAGE_SIZE);
 	const events = useMemo(() => getEvents(bills), [bills]);

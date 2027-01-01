@@ -4,6 +4,8 @@ import type { RouterOutputs } from '~/trpc/react';
 export type Bill = RouterOutputs['tracking']['followedBills'][number];
 export type TrackedBill =
 	RouterOutputs['tracking']['sections']['bills'][number];
+/** A bill in the activity, with the tracked sections it changes, if any */
+export type ActivityBill = Bill & { sections: string[] };
 export type RecordEntry = Bill['record'][number];
 
 /** Days come as YYYY-MM-DD, which is midnight in UTC */
@@ -70,11 +72,11 @@ export interface ActivityEvent {
 	date: string;
 	text: string;
 	link: { href: string; label: string };
-	bill: TrackedBill;
+	bill: ActivityBill;
 }
 
 /** Everything that happened to the bills, newest first */
-export function getEvents(bills: TrackedBill[]): ActivityEvent[] {
+export function getEvents(bills: ActivityBill[]): ActivityEvent[] {
 	const events: ActivityEvent[] = [];
 	for (const bill of bills) {
 		const path = `/congress/bills/${bill.id}`;

@@ -13,7 +13,7 @@ import {
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useSession } from 'next-auth/react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { api } from '~/trpc/react';
 import { ActivityFeed } from './activityFeed';
 import { AddSection } from './addSection';
@@ -26,7 +26,7 @@ const TABS = [
 	{ value: 'sections', label: 'By section' },
 	{ value: 'activity', label: 'Activity' },
 	{ value: 'bills', label: 'My bills' },
-];
+] as const;
 
 function Loading() {
 	return (
@@ -50,9 +50,24 @@ export function TrackingDashboard() {
 		enabled: enabled && tab !== 'bills',
 	});
 	const followed = api.tracking.followedBills.useQuery(undefined, {
-		enabled: enabled && tab === 'bills',
+		enabled,
 	});
-	const query = tab === 'bills' ? followed : tracked;
+	// The activity is of the followed bills too, not just the ones of tracked sections
+	const activity = useMemo(() => {
+		if (!tracked.data || !followed.data) return undefined;
+		const ids = new Set(tracked.data.bills.map((bill) => bill.id));
+		return [
+			...tracked.data.bills,
+			...followed.data
+				.filter((bill) => !ids.has(bill.id))
+				.map((bill) => ({ ...bill, sections: [] })),
+		];
+	}, [tracked.data, followed.data]);
+	const queries = {
+		sections: [tracked],
+		activity: [tracked, followed],
+		bills: [followed],
+	}[tab];
 
 	if (status === 'loading') return <Loading />;
 
@@ -68,9 +83,13 @@ export function TrackingDashboard() {
 
 	const isNew = (day: string | null) =>
 		Boolean(lastVisit && day && day >= lastVisit);
-	const moved = (
-		query.data && 'bills' in query.data ? query.data.bills : []
-	).filter((bill) => isNew(bill.latestDate)).length;
+	const onTab = {
+		sections: tracked.data?.bills,
+		activity,
+		bills: followed.data,
+	}[tab];
+	const moved = onTab?.filter((bill) => isNew(bill.latestDate)).length ?? 0;
+	const noSections = tracked.data?.sections.length === 0;
 
 	return (
 		<Container maxWidth='xl' sx={{ py: 3 }}>
@@ -117,8 +136,8 @@ export function TrackingDashboard() {
 				))}
 			</Tabs>
 
-			{query.isLoading && <Loading />}
-			{query.isError && (
+			{queries.some((x) => x.isLoading) && <Loading />}
+			{queries.some((x) => x.isError) && (
 				<Alert severity='error'>
 					This could not be loaded. Please try again.
 				</Alert>
@@ -128,7 +147,11 @@ export function TrackingDashboard() {
 				<BillBoard bills={followed.data} />
 			)}
 
-			{tab !== 'bills' && tracked.data?.sections.length === 0 && (
+			{(tab === 'sections'
+				? noSections
+				: tab === 'activity' &&
+					noSections &&
+					activity?.length === 0) && (
 				<Box sx={{ textAlign: 'center', py: 8 }}>
 					<Typography sx={{ mb: 2 }}>
 						You don't track any sections yet. Add one by its
@@ -141,6 +164,15 @@ export function TrackingDashboard() {
 					>
 						Find sections by interest
 					</Button>
+					{Boolean(followed.data?.length) && (
+						<Button
+							component={Link}
+							href='/user/tracking?tab=bills'
+							sx={{ ml: 2 }}
+						>
+							See the bills you follow
+						</Button>
+					)}
 				</Box>
 			)}
 			{tab === 'sections' &&
@@ -149,9 +181,9 @@ export function TrackingDashboard() {
 					<SectionBills data={tracked.data} isNew={isNew} />
 				)}
 			{tab === 'activity' &&
-				tracked.data &&
-				tracked.data.sections.length > 0 && (
-					<ActivityFeed bills={tracked.data.bills} />
+				activity &&
+				(!noSections || activity.length > 0) && (
+					<ActivityFeed bills={activity} />
 				)}
 
 			<AddSection onClose={() => setAdding(false)} open={adding} />

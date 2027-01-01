@@ -40,7 +40,13 @@ export default async function BillOverviewPage({
 	return (
 		<HydrateClient>
 			<Box sx={{ display: 'flex' }}>
-				<Box sx={{ flex: 1 }}>
+				<Box sx={{ flex: 1, minWidth: 0 }}>
+					{/* Small screens have no sidebar */}
+					<Box sx={{ px: 2, display: { md: 'none' } }}>
+						<LegislationFollow
+							legislation_id={Number(billId as string)}
+						/>
+					</Box>
 					<Timeline
 						content={
 							summary ?? 'No summary was found for this bill'
