@@ -41,6 +41,7 @@ main() {
     run bills
     run bioguide
     run sponsors
+    run sections
     run actions
     run votes
     run statuses
