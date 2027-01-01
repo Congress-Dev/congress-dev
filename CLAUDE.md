@@ -89,6 +89,9 @@ python3 -m congress_parser.importers.votes       # Votes (--year 2026 --all fill
 python3 -m congress_parser.importers.statuses    # Actions, committees, subjects, related bills (--replace)
 python3 -m congress_parser.importers.sections    # Where the sections of bills come from (--bill 119-hr-1 shows them)
 
+# Compare embedding models on bills (needs no database with --ollama)
+python3 -m congress_parser.benchmarks.embeddings --ollama http://localhost:11434 --model ollama/nomic-embed-text
+
 # Run Alembic migrations
 cd backend && alembic upgrade head
 
@@ -199,6 +202,7 @@ Key modules:
 - `appropriations/`: Federal spending analysis
 - `bioguide/`: Legislator biographical data
 - `prompt_runners/`: LLM-based analysis. `llm.py` runs every call and records its tokens; tasks, prompts, models and provider keys are set at `/admin/ai` in hillstack and stored in the `prompts` schema. Never return or log `llm_provider.api_key`
+- `benchmarks/embeddings.py`: Compares embedding models on bills. What a model needs before a text is in `KNOWN_MODELS` in `prompt_runners/embeddings.py`
 - `run_through.py`: Main orchestration
 - `compare.py`: Diff computation
 
