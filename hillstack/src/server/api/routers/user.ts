@@ -310,8 +310,8 @@ export const userRouter = createTRPCRouter({
 				interestId = created.user_interest_id;
 			}
 
-			// 2. Call the FastAPI ChromaDB search endpoint (no auth needed)
-			let chromaMatches: Array<{
+			// 2. Search the US Code by meaning (no auth needed)
+			let foundMatches: Array<{
 				usc_ident?: string;
 				title?: string;
 				section_display?: string;
@@ -327,12 +327,12 @@ export const userRouter = createTRPCRouter({
 					}),
 				});
 				if (res.ok) {
-					chromaMatches = await res.json();
+					foundMatches = await res.json();
 				} else{
-          console.error('ChromaDB search failed:', await res.text());
+          console.error('US Code search failed:', await res.text());
         }
 			} catch {
-				// ChromaDB unavailable — interest saved, matches will be empty
+				// Search unavailable — interest saved, matches will be empty
 			}
 
 			// 3. Deactivate old auto-matched sections
@@ -345,8 +345,8 @@ export const userRouter = createTRPCRouter({
 			});
 
 			// 4. Upsert new auto-matched sections
-			for (let rank = 0; rank < chromaMatches.length; rank++) {
-				const match = chromaMatches[rank];
+			for (let rank = 0; rank < foundMatches.length; rank++) {
+				const match = foundMatches[rank];
 				const usc_ident = match?.usc_ident;
 				if (!usc_ident) continue;
 

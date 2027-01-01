@@ -7,7 +7,7 @@ of a long text is about everything in it and so about nothing.
 """
 
 from dataclasses import dataclass
-from typing import List
+from typing import List, Tuple
 
 import numpy as np
 import requests
@@ -22,6 +22,10 @@ TOKENS_PER_WORD = 2.5
 
 class EmbeddingError(Exception):
     """The model can't be used, or refused a text"""
+
+
+class TextTooLong(EmbeddingError):
+    """One of the texts has more tokens than the model takes"""
 
 
 @dataclass(frozen=True)
@@ -109,12 +113,24 @@ def embed(
     model: EmbeddingModel, texts: List[str], ollama_host: str = "", query: bool = False
 ) -> np.ndarray:
     """One vector for each text, which all have a length of 1. Doesn't split them."""
+    return embed_and_count(model, texts, ollama_host, query)[0]
+
+
+def embed_and_count(
+    model: EmbeddingModel,
+    texts: List[str],
+    ollama_host: str = "",
+    query: bool = False,
+    timeout: int = 600,
+) -> Tuple[np.ndarray, int]:
+    """As embed, with the tokens that it took if the provider tells"""
     prefix = model.query_prefix if query else model.document_prefix
     texts = [prefix + x for x in texts]
     if model.provider == CHROMA:
         from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
 
-        return normalize(np.array(DefaultEmbeddingFunction()(texts), dtype=np.float32))
+        vectors = DefaultEmbeddingFunction()(texts)
+        return normalize(np.array(vectors, dtype=np.float32)), 0
     try:
         response = requests.post(
             f"{ollama_host.rstrip('/')}/api/embed",
@@ -125,13 +141,17 @@ def embed(
                 "truncate": False,
                 "options": {"num_ctx": model.context},
             },
-            timeout=600,
+            timeout=timeout,
         )
     except requests.RequestException as error:
         raise EmbeddingError(f"Ollama can't be reached: {error}") from error
+    if response.status_code == 400 and "context length" in response.text:
+        raise TextTooLong(f"{model.name}: {response.text[:300]}")
     if response.status_code != 200:
         raise EmbeddingError(f"{model.name}: {response.text[:300]}")
-    vectors = response.json()["embeddings"]
+    result = response.json()
+    vectors = result["embeddings"]
     if len(vectors) != len(texts):
         raise EmbeddingError(f"{model.name} returned {len(vectors)} of {len(texts)}")
-    return normalize(np.array(vectors, dtype=np.float32))
+    vectors = normalize(np.array(vectors, dtype=np.float32))
+    return vectors, result.get("prompt_eval_count", 0)

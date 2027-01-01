@@ -11,6 +11,12 @@ const FASTAPI_URL = process.env.FASTAPI_URL ?? 'http://localhost:8080';
 const promptParts = z.array(z.array(z.string()));
 const price = z.number().min(0).max(10_000).nullable();
 const modelId = z.number().int().positive();
+// What an embedding model needs. Empty uses what the importer knows about the model
+const embeddingSettings = {
+	context: z.number().int().min(64).max(1_000_000).nullable(),
+	document_prefix: z.string().max(1000).nullable(),
+	query_prefix: z.string().max(1000).nullable(),
+};
 
 const providerModels = z.object({
 	available: z.boolean(),
@@ -69,7 +75,11 @@ async function callService(path: string, body?: unknown): Promise<unknown> {
 	return result;
 }
 
-async function checkModel(database: typeof db, id: number | null) {
+async function checkModel(
+	database: typeof db,
+	id: number | null,
+	kind: 'text' | 'embedding',
+) {
 	if (id === null) return;
 
 	const model = await database.llm_model.findUnique({
@@ -79,6 +89,15 @@ async function checkModel(database: typeof db, id: number | null) {
 		throw new TRPCError({
 			code: 'BAD_REQUEST',
 			message: 'That model does not exist or is turned off.',
+		});
+	}
+	if (model.kind !== kind) {
+		throw new TRPCError({
+			code: 'BAD_REQUEST',
+			message:
+				kind === 'embedding'
+					? 'This task needs an embedding model.'
+					: 'This task needs a model that writes answers.',
 		});
 	}
 }
@@ -116,6 +135,13 @@ export const adminAiRouter = createTRPCRouter({
 			prompt_parts: promptParts.parse(task.prompt_parts),
 		}));
 	}),
+	// How far each model is with the US Code, for the task that searches it
+	embeddingProgress: adminProcedure.query(({ ctx }) =>
+		ctx.db.usc_embedding_index.findMany({
+			include: { model: { select: { provider: true, name: true } } },
+			orderBy: { completed_at: { sort: 'desc', nulls: 'last' } },
+		}),
+	),
 	models: adminProcedure.query(({ ctx }) =>
 		ctx.db.llm_model.findMany({
 			include: {
@@ -211,14 +237,22 @@ export const adminAiRouter = createTRPCRouter({
 			}
 			// Turning a task off always works, whatever happened to its models
 			if (input.enabled) {
-				if (input.prompt_id === null || input.llm_model_id === null) {
+				const usesPrompt =
+					promptParts.parse(task.prompt_parts).length > 0;
+				if (
+					(usesPrompt && input.prompt_id === null) ||
+					input.llm_model_id === null
+				) {
 					throw new TRPCError({
 						code: 'BAD_REQUEST',
-						message: 'Choose a prompt and a model first.',
+						message: usesPrompt
+							? 'Choose a prompt and a model first.'
+							: 'Choose a model first.',
 					});
 				}
-				await checkModel(ctx.db, input.llm_model_id);
-				await checkModel(ctx.db, input.fallback_model_id);
+				const kind = usesPrompt ? 'text' : 'embedding';
+				await checkModel(ctx.db, input.llm_model_id, kind);
+				await checkModel(ctx.db, input.fallback_model_id, kind);
 			}
 
 			const { key, ...data } = input;
@@ -264,6 +298,12 @@ export const adminAiRouter = createTRPCRouter({
 				include: { model: true },
 			});
 			if (!task) throw new TRPCError({ code: 'NOT_FOUND' });
+			if (promptParts.parse(task.prompt_parts).length === 0) {
+				throw new TRPCError({
+					code: 'BAD_REQUEST',
+					message: 'This task does not use prompts.',
+				});
+			}
 
 			const text = input.prompt.replaceAll('\r\n', '\n');
 			const problem = findPromptProblem(
@@ -321,11 +361,19 @@ export const adminAiRouter = createTRPCRouter({
 					.min(1)
 					.max(200)
 					.regex(/^[\w.:/-]+$/, 'That is not a model name.'),
+				kind: z.enum(['text', 'embedding']),
 				input_price: price,
 				output_price: price,
+				...embeddingSettings,
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {
+			if (input.kind === 'embedding' && input.provider !== 'ollama') {
+				throw new TRPCError({
+					code: 'BAD_REQUEST',
+					message: 'Embedding models only work with Ollama.',
+				});
+			}
 			const existing = await ctx.db.llm_model.findUnique({
 				where: {
 					provider_name: {
@@ -350,6 +398,9 @@ export const adminAiRouter = createTRPCRouter({
 				enabled: z.boolean(),
 				input_price: price,
 				output_price: price,
+				context: embeddingSettings.context.optional(),
+				document_prefix: embeddingSettings.document_prefix.optional(),
+				query_prefix: embeddingSettings.query_prefix.optional(),
 			}),
 		)
 		.mutation(async ({ ctx, input }) => {

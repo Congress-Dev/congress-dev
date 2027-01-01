@@ -68,9 +68,41 @@ function ModelSelect({
 	);
 }
 
+function EmbeddingProgress({ modelId }: { modelId: number | null }) {
+	const { data, error } = api.adminAi.embeddingProgress.useQuery();
+
+	if (error) return <Alert severity='error'>{error.message}</Alert>;
+	if (!data) return null;
+
+	const chosen = data.find((index) => index.llm_model_id === modelId);
+	const count = (value: number) => value.toLocaleString('en-US');
+	if (chosen?.completed_at) {
+		return (
+			<Typography color='text.secondary' variant='body2'>
+				Search uses this model, with {count(chosen.sections)} sections.
+			</Typography>
+		);
+	}
+
+	const previous = data.find((index) => index.completed_at);
+	return (
+		<Alert severity='info'>
+			{chosen
+				? `This model has done ${count(chosen.sections_done)} of ${count(chosen.sections)} sections.`
+				: 'This model starts after the next nightly import.'}{' '}
+			Until it is done, search uses{' '}
+			{previous ? modelName(previous.model) : 'ChromaDB'}.
+		</Alert>
+	);
+}
+
 function TaskCard({ task, models }: { task: Task; models: Model[] }) {
 	const utils = api.useUtils();
 	const [editing, setEditing] = useState(false);
+	const usesPrompt = task.prompt_parts.length > 0;
+	const offered = models.filter(
+		(model) => model.kind === (usesPrompt ? 'text' : 'embedding'),
+	);
 	const update = api.adminAi.updateTask.useMutation({
 		onSettled: () =>
 			Promise.all([
@@ -134,7 +166,7 @@ function TaskCard({ task, models }: { task: Task; models: Model[] }) {
 				<ModelSelect
 					disabled={update.isPending}
 					label='Model'
-					models={models}
+					models={offered}
 					onChange={(llm_model_id) => change({ llm_model_id })}
 					required
 					value={task.llm_model_id}
@@ -143,19 +175,24 @@ function TaskCard({ task, models }: { task: Task; models: Model[] }) {
 					<ModelSelect
 						disabled={update.isPending}
 						label='Second model'
-						models={models}
+						models={offered}
 						onChange={(fallback_model_id) =>
 							change({ fallback_model_id })
 						}
 						value={task.fallback_model_id}
 					/>
 				)}
-				<Button onClick={() => setEditing(true)} variant='outlined'>
-					{task.prompt
-						? `Prompt ${task.prompt.version}`
-						: 'Add a prompt'}
-				</Button>
+				{usesPrompt && (
+					<Button onClick={() => setEditing(true)} variant='outlined'>
+						{task.prompt
+							? `Prompt ${task.prompt.version}`
+							: 'Add a prompt'}
+					</Button>
+				)}
 			</Box>
+			{task.key === 'uscode_search' && task.enabled && (
+				<EmbeddingProgress modelId={task.llm_model_id} />
+			)}
 			{update.error && (
 				<Alert severity='error'>{update.error.message}</Alert>
 			)}

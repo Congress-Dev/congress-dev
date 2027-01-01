@@ -52,7 +52,9 @@ main() {
     # days, so it has a lock of its own and the next import does not wait for it.
     exec 9>&-
     exec 8> "$HOME/congress-prompts.lock"
-    flock -n 8 && run prompts
+    flock -n 8 || return
+    run embeddings
+    run prompts
 }
 
 # Keeps the previous copy of a file that can't be downloaded

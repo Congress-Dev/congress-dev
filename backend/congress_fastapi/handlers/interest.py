@@ -3,7 +3,7 @@ from typing import List
 from sqlalchemy import select, insert, update, func
 
 from congress_fastapi.db.postgres import get_database
-from congress_fastapi.handlers.uscode import search_chroma
+from congress_fastapi.handlers.uscode import search_uscode
 from congress_db.models import (
     UserInterest,
     UserInterestUscContent,
@@ -59,11 +59,11 @@ async def handle_save_interest(user_id: str, interest_text: str) -> dict:
             )
         )
 
-    # Run ChromaDB semantic search
+    # Search by meaning
     try:
-        chroma_matches = await search_chroma(interest_text, 50)
+        found_matches = await search_uscode(interest_text, 50)
     except Exception:
-        chroma_matches = []
+        found_matches = []
 
     # Deactivate all previous auto-matched sections
     await database.execute(
@@ -76,7 +76,7 @@ async def handle_save_interest(user_id: str, interest_text: str) -> dict:
     )
 
     # Upsert new auto-matched sections
-    for rank, match in enumerate(chroma_matches):
+    for rank, match in enumerate(found_matches):
         usc_ident = match.get("usc_ident")
         if not usc_ident:
             continue

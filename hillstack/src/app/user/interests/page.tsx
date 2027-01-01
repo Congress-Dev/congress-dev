@@ -354,8 +354,7 @@ export default function InterestsPage() {
 				!isLoading && (
 					<Alert severity='info'>
 						No matching sections found. Try a more specific
-						interest description, or make sure ChromaDB has been
-						indexed.
+						interest description, or try again later.
 					</Alert>
 				)}
 		</Container>

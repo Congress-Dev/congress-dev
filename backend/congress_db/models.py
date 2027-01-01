@@ -41,6 +41,26 @@ merge_metadata(Base.metadata, SensitiveBase.metadata)
 merge_metadata(Base.metadata, AuthenticationBase.metadata)
 
 
+class Vector(sa.types.UserDefinedType):
+    """
+    The type of the pgvector extension, for lists of numbers. It's a list to write, and
+    compared in SQL: reading it gives text.
+    """
+
+    cache_ok = True
+
+    def get_col_spec(self, **kw):
+        return "vector"
+
+    def bind_processor(self, dialect):
+        def process(value):
+            if value is None:
+                return None
+            return "[" + ",".join(f"{x:.7g}" for x in value) + "]"
+
+        return process
+
+
 class CastingArray(ARRAY):
     def bind_expression(self, bindvalue):
         return sa.cast(bindvalue, self)
@@ -418,12 +438,23 @@ class LLMModel(PromptsBase):
         sa.CheckConstraint(
             "provider IN ('ollama', 'gemini')", name="llm_model_provider_check"
         ),
+        sa.CheckConstraint(
+            "kind = 'text' OR (kind = 'embedding' AND provider = 'ollama')",
+            name="llm_model_kind_check",
+        ),
         {"schema": "prompts"},
     )
     llm_model_id = Column(Integer, primary_key=True)
     provider = Column(String, nullable=False)
     name = Column(String, nullable=False)  # As the provider calls it
     enabled = Column(Boolean, nullable=False, server_default=sa.true())
+    # "text" writes answers, "embedding" turns text into vectors
+    kind = Column(String, nullable=False, server_default="text")
+    # Only for embedding models: the most tokens it takes, and the words it wants before a
+    # text. When empty, KNOWN_MODELS in prompt_runners/embeddings.py has them
+    context = Column(Integer, nullable=True)
+    document_prefix = Column(String, nullable=True)
+    query_prefix = Column(String, nullable=True)
     # US dollars per million tokens, empty for models that cost nothing per token
     input_price = Column(Float, nullable=True)
     output_price = Column(Float, nullable=True)
@@ -468,7 +499,8 @@ class LLMTask(PromptsBase):
     title = Column(String, nullable=False)
     description = Column(String, nullable=True)
     enabled = Column(Boolean, nullable=False, server_default=sa.false())
-    # The placeholders of each part of the prompt. Parts are separated by "====="
+    # The placeholders of each part of the prompt. Parts are separated by "=====". Tasks
+    # for embedding models have no parts, and no prompt
     prompt_parts = Column(JSONB, nullable=False)
     prompt_id = Column(Integer, ForeignKey(Prompt.prompt_id), nullable=True)
     llm_model_id = Column(Integer, ForeignKey(LLMModel.llm_model_id), nullable=True)
@@ -647,6 +679,48 @@ class LLMUsage(PromptsBase):
     duration_ms = Column(Integer, nullable=False)
     # Kind of error if the call failed
     error = Column(String, nullable=True)
+
+
+class USCEmbeddingIndex(PromptsBase):
+    """
+    How far a model is with the vectors of the US Code. Search uses the chosen model once
+    it is complete, and the previous one until then.
+    """
+
+    __tablename__ = "usc_embedding_index"
+    __table_args__ = {"schema": "prompts"}
+    llm_model_id = Column(
+        Integer,
+        ForeignKey(LLMModel.llm_model_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    sections = Column(Integer, nullable=False, server_default="0")
+    # Of the last run, which starts at 0 and skips what is unchanged
+    sections_done = Column(Integer, nullable=False, server_default="0")
+    updated_at = Column(DateTime(timezone=True), server_default=func.now())
+    # When it first had all sections
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class USCEmbedding(PromptsBase):
+    """
+    The vector of a part of a section of the US Code, in the latest release
+    """
+
+    __tablename__ = "usc_embedding"
+    __table_args__ = {"schema": "prompts"}
+    llm_model_id = Column(
+        Integer,
+        ForeignKey(LLMModel.llm_model_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    usc_ident = Column(String, primary_key=True)
+    part = Column(Integer, primary_key=True, autoincrement=False)
+    # Of the whole section and the settings of the model. It's done again when it changes
+    text_hash = Column(String, nullable=False)
+    vector = Column(Vector, nullable=False)  # Has a length of 1
 
 
 class LegislationContent(Base):

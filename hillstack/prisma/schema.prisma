@@ -48,17 +48,46 @@ model llm_provider {
 }
 
 model llm_model {
-  llm_model_id  Int        @id @default(autoincrement())
-  provider      String     @db.VarChar
-  name          String     @db.VarChar
-  enabled       Boolean    @default(true)
-  input_price   Float?
-  output_price  Float?
-  created_at    DateTime?  @default(now()) @db.Timestamptz(6)
-  task          llm_task[] @relation("task_model")
-  fallback_task llm_task[] @relation("task_fallback")
+  llm_model_id        Int                  @id @default(autoincrement())
+  provider            String               @db.VarChar
+  name                String               @db.VarChar
+  enabled             Boolean              @default(true)
+  kind                String               @default("text") @db.VarChar
+  context             Int?
+  document_prefix     String?              @db.VarChar
+  query_prefix        String?              @db.VarChar
+  input_price         Float?
+  output_price        Float?
+  created_at          DateTime?            @default(now()) @db.Timestamptz(6)
+  task                llm_task[]           @relation("task_model")
+  fallback_task       llm_task[]           @relation("task_fallback")
+  usc_embedding       usc_embedding[]
+  usc_embedding_index usc_embedding_index?
 
   @@unique([provider, name], map: "uq_llm_model_provider_name")
+  @@schema("prompts")
+}
+
+model usc_embedding_index {
+  llm_model_id  Int       @id
+  sections      Int       @default(0)
+  sections_done Int       @default(0)
+  updated_at    DateTime? @default(now()) @db.Timestamptz(6)
+  completed_at  DateTime? @db.Timestamptz(6)
+  model         llm_model @relation(fields: [llm_model_id], references: [llm_model_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@schema("prompts")
+}
+
+model usc_embedding {
+  llm_model_id Int
+  usc_ident    String                @db.VarChar
+  part         Int
+  text_hash    String                @db.VarChar
+  vector       Unsupported("vector")
+  model        llm_model             @relation(fields: [llm_model_id], references: [llm_model_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([llm_model_id, usc_ident, part])
   @@schema("prompts")
 }
 
@@ -340,23 +369,23 @@ model legislation_sponsorship {
 }
 
 model legislation_version {
-  legislation_version_id   Int                        @id @default(autoincrement())
+  legislation_version_id   Int                         @id @default(autoincrement())
   legislation_version      legislationversionenum?
-  effective_date           DateTime?                  @db.Date
+  effective_date           DateTime?                   @db.Date
   legislation_id           Int?
   version_id               Int?
-  created_at               DateTime?                  @default(now()) @db.Timestamp(6)
-  completed_at             DateTime?                  @db.Timestamp(6)
+  created_at               DateTime?                   @default(now()) @db.Timestamp(6)
+  completed_at             DateTime?                   @db.Timestamp(6)
   parser_version           Int?
-  parsed_at                DateTime?                  @db.Timestamp(6)
-  parse_error              String?                    @db.VarChar
+  parsed_at                DateTime?                   @db.Timestamp(6)
+  parse_error              String?                     @db.VarChar
   matcher_version          Int?
   appropriation            appropriation[]
   prompt_batch             prompt_batch[]
   legislation_action_parse legislation_action_parse[]
   legislation_content      legislation_content[]
-  legislation              legislation?               @relation(fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
-  version                  version?                   @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
+  legislation              legislation?                @relation(fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
+  version                  version?                    @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
   legislation_version_tag  legislation_version_tag[]
   user_llm_query           user_llm_query[]
   legislation_amendment    legislation_amendment[]
@@ -653,7 +682,7 @@ model usc_note {
   note_type      String       @db.VarChar
   heading        String?      @db.VarChar
   content_str    String?      @db.VarChar
-  links             Json?
+  links          Json?
   usc_chapter    usc_chapter  @relation(fields: [usc_chapter_id], references: [usc_chapter_id], onDelete: Cascade, onUpdate: NoAction)
   usc_section    usc_section? @relation(fields: [usc_section_id], references: [usc_section_id], onDelete: Cascade, onUpdate: NoAction)
   version        version?     @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)

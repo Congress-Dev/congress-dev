@@ -41,7 +41,7 @@ export function TestPrompt() {
 				value={modelId}
 			>
 				{(models.data ?? [])
-					.filter((model) => model.enabled)
+					.filter((model) => model.enabled && model.kind === 'text')
 					.map((model) => (
 						<MenuItem
 							key={model.llm_model_id}

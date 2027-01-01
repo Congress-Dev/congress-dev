@@ -86,11 +86,13 @@ def get_task(key: str) -> Task:
         task = session.get(LLMTask, key)
         if task is None or not task.enabled:
             raise TaskUnavailable(f"{key} is turned off")
+        if not task.prompt_parts:
+            raise TaskUnavailable(f"{key} does not use prompts")
         prompt = session.get(Prompt, task.prompt_id) if task.prompt_id else None
         model = session.get(LLMModel, task.llm_model_id) if task.llm_model_id else None
         if prompt is None:
             raise TaskUnavailable(f"{key} has no prompt")
-        if model is None or not model.enabled:
+        if model is None or not model.enabled or model.kind != "text":
             raise TaskUnavailable(f"{key} has no model that is turned on")
         fallback = (
             session.get(LLMModel, task.fallback_model_id)

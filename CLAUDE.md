@@ -30,7 +30,7 @@ congress-dev/
 - **FastAPI** (`congress_fastapi`): Modern async API with 8 route modules
 - **SQLAlchemy ~1.4**: ORM with PostgreSQL (psycopg2-binary)
 - **Alembic**: Database migrations (`backend/.alembic/`)
-- **Parsing**: lxml for XML, spacy for NLP, litellm for LLM integration, chromadb for vector search
+- **Parsing**: lxml for XML, spacy for NLP, litellm for LLM integration, pgvector for vector search (chromadb until its vectors are complete)
 - **Python version**: 3.13 in Docker and CI
 
 ### Frontend — Legacy (`frontend/`)
@@ -88,6 +88,7 @@ python3 -m congress_parser.importers.actions     # What new bills change (--outd
 python3 -m congress_parser.importers.votes       # Votes (--year 2026 --all fills gaps)
 python3 -m congress_parser.importers.statuses    # Actions, committees, subjects, related bills (--replace)
 python3 -m congress_parser.importers.sections    # Where the sections of bills come from (--bill 119-hr-1 shows them)
+python3 -m congress_parser.importers.embeddings  # Vectors of the US Code for search, only what changed
 
 # Compare embedding models on bills (needs no database with --ollama)
 python3 -m congress_parser.benchmarks.embeddings --ollama http://localhost:11434 --model ollama/nomic-embed-text
@@ -202,6 +203,7 @@ Key modules:
 - `appropriations/`: Federal spending analysis
 - `bioguide/`: Legislator biographical data
 - `prompt_runners/`: LLM-based analysis. `llm.py` runs every call and records its tokens; tasks, prompts, models and provider keys are set at `/admin/ai` in hillstack and stored in the `prompts` schema. Never return or log `llm_provider.api_key`
+- `uscode_vectors.py`: Search of the US Code by meaning. Vectors of different models can't be compared, so search uses the previous model until the chosen one (task `uscode_search` at `/admin/ai`) is complete
 - `benchmarks/embeddings.py`: Compares embedding models on bills. What a model needs before a text is in `KNOWN_MODELS` in `prompt_runners/embeddings.py`
 - `run_through.py`: Main orchestration
 - `compare.py`: Diff computation
