@@ -86,6 +86,8 @@ python3 -m congress_parser.importers.bills       # Bill data
 python3 -m congress_parser.importers.amendments  # Amendments to bills
 python3 -m congress_parser.importers.actions     # What new bills change (--outdated, --bill 119-hr-1, --report)
 python3 -m congress_parser.importers.votes       # Votes (--year 2026 --all fills gaps)
+python3 -m congress_parser.importers.statuses    # Actions, committees, subjects, related bills (--replace)
+python3 -m congress_parser.importers.sections    # Where the sections of bills come from (--bill 119-hr-1 shows them)
 
 # Run Alembic migrations
 cd backend && alembic upgrade head
@@ -192,6 +194,7 @@ The core parsing engine has three main processes:
 Key modules:
 - `importers/`: Data ingestion (releases, bills). `uscode_parser.py` reads the US Code XML without a database; increase its `PARSER_VERSION` when the same XML would be stored differently, and import the releases again with `--replace`. Use `congress_db/releases.py` to get the latest release, never `created_at` or a fixed id
 - `actions/`: Legislative action parsing and application. `edits.py` reads the edits in the text of a clause, `apply.py` makes them and says why it couldn't. Increase `PARSER_VERSION` in `parser.py` when the same bill would get other diffs, and parse the bills again with `importers.actions --outdated`
+- `sections.py`: Matches the sections of a bill with its earlier versions, and how much of their text is new. Increase `MATCHER_VERSION` when the same bill would get other matches, the nightly import then does all bills again
 - `utils/congresses.py`: Which Congresses to import, from the date. Don't write the number of a Congress anywhere else
 - `appropriations/`: Federal spending analysis
 - `bioguide/`: Legislator biographical data

@@ -1,83 +1,71 @@
 """
 Bill status XML parser.
 
-Parses bill status XML files that contain metadata about a bill's lifecycle:
-actions taken, committee assignments, policy areas, and legislative subjects.
-These status files come from the congress.gov API / bulk data and follow a
-different schema than the bill text XML.
+Reads what happened to a bill from govinfo's bill status files, which have another schema
+than the text of the bill: actions, committees, policy area, subjects, titles, summaries
+and related bills. The amendments in them are read by importers/amendments.py.
 
 Status XML structure (simplified):
     <billStatus>
         <bill>
-            <billNumber>1234</billNumber>
-            <originChamber>House</originChamber>
-            <congress>118</congress>
             <number>1234</number>
-            <actions>
-                <item>
-                    <actionDate>2025-01-20</actionDate>
-                    <text>Introduced in House</text>
-                    <type>IntroReferral</type>
-                </item>
-            </actions>
-            <billCommittees>
+            <updateDate>2025-02-01T12:00:00Z</updateDate>
+            <type>HR</type>
+            <congress>118</congress>
+            <committees>  (<billCommittees> in older files)
                 <item>
                     <systemCode>hsju00</systemCode>
                     <name>Judiciary Committee</name>
                     <chamber>House</chamber>
-                    <activities><item><name>Referred to</name><date>...</date></item></activities>
+                    <activities><item><name>Referred To</name><date>...</date></item></activities>
+                    <subcommittees><item>...</item></subcommittees>
                 </item>
-            </billCommittees>
+            </committees>
+            <relatedBills>
+                <item>
+                    <title>...</title><congress>118</congress>
+                    <number>5</number><type>S</type>
+                    <relationshipDetails>
+                        <item><type>Identical bill</type><identifiedBy>CRS</identifiedBy></item>
+                    </relationshipDetails>
+                </item>
+            </relatedBills>
+            <actions><item>...</item></actions>
+            <subjects><legislativeSubjects><item><name>...</name></item></legislativeSubjects></subjects>
             <policyArea><name>Law</name></policyArea>
-            <legislativeSubjects><item><name>Criminal law</name></item></legislativeSubjects>
+            <summaries><summary><versionCode>00</versionCode>...</summary></summaries>
+            <titles><item><titleType>...</titleType><title>...</title></item></titles>
         </bill>
     </billStatus>
 """
 
+import logging
+from datetime import date, datetime
+from typing import Dict, List, Optional
 from zipfile import ZipFile
-from typing import List
+
+from dateutil.parser import parse
 from lxml import etree
 from lxml.etree import Element
 
-from dateutil.parser import parse
-
 from congress_db.models import (
-    LegislationAction,
-    LegislationCommittee,
-    Legislation,
-    LegislationCommitteeAssociation,
-    LegislationChamber,
     Congress,
+    Legislation,
+    LegislationAction,
+    LegislationChamber,
+    LegislationCommittee,
+    LegislationCommitteeAssociation,
+    LegislationCRSSummary,
+    LegislationRelatedBill,
+    LegislationTitle,
     LegislativePolicyArea,
     LegislativePolicyAreaAssociation,
     LegislativeSubject,
     LegislativeSubjectAssociation,
 )
-from congress_db.session import Session
+from congress_parser.importers.amendments import BILL_TYPES
 
-
-def _ensure_committee_link(committee_id, legislation_id, referred_date, discharge_date):
-    session = Session()
-    existing_obj: LegislationCommitteeAssociation = (
-        session.query(LegislationCommitteeAssociation)
-        .filter(
-            LegislationCommitteeAssociation.legislation_committee_id == committee_id,
-            LegislationCommitteeAssociation.legislation_id == legislation_id,
-        )
-        .first()
-    )
-    if existing_obj is None:
-        new_obj = LegislationCommitteeAssociation(
-            legislation_committee_id=committee_id,
-            legislation_id=legislation_id,
-            referred_date=parse(referred_date),
-            discharge_date=parse(discharge_date),
-            congress_id=None,
-        )
-        session.add(new_obj)
-    else:
-        existing_obj.discharge_date = parse(discharge_date)
-    session.commit()
+logger = logging.getLogger(__name__)
 
 
 def _nested_dict(element: Element):
@@ -90,276 +78,308 @@ def _nested_dict(element: Element):
     return {e.tag: e.text if len(e) == 0 else _nested_dict(e) for e in element}
 
 
-def parse_status_actions(actions: List[Element], bill_object: Legislation):
-    """
-        Parses xml elements
-        <item>
-    <actionDate>2025-01-20</actionDate>
-    <sourceSystem>
-    <name>Senate</name>
-    </sourceSystem>
-    <text>Passed Senate with an amendment by Yea-Nay Vote. 64 - 35. Record Vote Number: 7. (text: CR S250-251)</text>
-    <type>Floor</type>
-    <recordedVotes>
-    <recordedVote>
-    <rollNumber>7</rollNumber>
-    <url>https://www.senate.gov/legislative/LIS/roll_call_votes/vote1191/vote_119_1_00007.xml</url>
-    <chamber>Senate</chamber>
-    <congress>119</congress>
-    <date>2025-01-20T23:30:58Z</date>
-    <sessionNumber>1</sessionNumber>
-    </recordedVote>
-    </recordedVotes>
-    </item>
-    """
+def _date(value: Optional[str]) -> Optional[date]:
+    return date.fromisoformat(value[:10]) if value else None
 
-    # Convert the element to a nested dictionary
-    session = Session()
-    existing_actions = (
-        session.query(LegislationAction)
-        .filter(LegislationAction.legislation_id == bill_object.legislation_id)
-        .all()
+
+def _time(value: Optional[str]) -> Optional[datetime]:
+    return parse(value).replace(tzinfo=None) if value else None
+
+
+def save_actions(bill: Element, legislation: Legislation, session) -> None:
+    """Adds the actions we don't have. Those of amendments are elsewhere in the file."""
+    existing = [
+        raw
+        for (raw,) in session.query(LegislationAction.raw).filter(
+            LegislationAction.legislation_id == legislation.legislation_id
+        )
+    ]
+    for item in bill.findall("actions/item"):
+        action = _nested_dict(item)
+        if action in existing:
+            continue
+        source = action.get("sourceSystem") or {}
+        session.add(
+            LegislationAction(
+                legislation_id=legislation.legislation_id,
+                action_date=_date(action.get("actionDate")),
+                text=action.get("text"),
+                action_type=action.get("type"),
+                action_code=action.get("actionCode"),
+                source_code=source.get("code"),
+                source_name=source.get("name"),
+                raw=action,
+            )
+        )
+
+
+def find_committee(
+    system_code: str,
+    chamber: LegislationChamber,
+    congress_id: int,
+    parent: Optional[LegislationCommittee],
+    session,
+) -> Optional[LegislationCommittee]:
+    """
+    The committee of this Congress with a code like "hsju00", or "hsju01" for a
+    subcommittee. Those of importers/committees.py only have the parts of it, "HSJU" and
+    "01", until they are found here.
+    """
+    committees = session.query(LegislationCommittee).filter(
+        LegislationCommittee.chamber == chamber,
+        LegislationCommittee.congress_id == congress_id,
     )
+    found = committees.filter(LegislationCommittee.system_code == system_code).first()
+    if found is not None:
+        return found
+    if parent is None:
+        committees = committees.filter(
+            LegislationCommittee.parent_id.is_(None),
+            LegislationCommittee.thomas_id == system_code[:4].upper(),
+        )
+    else:
+        committees = committees.filter(
+            LegislationCommittee.parent_id == parent.legislation_committee_id,
+            LegislationCommittee.thomas_id == system_code[4:],
+        )
+    return committees.filter(LegislationCommittee.system_code.is_(None)).first()
 
-    for action in actions:
-        action_dict = _nested_dict(action)
+
+def save_committee(
+    item: Element,
+    chamber: LegislationChamber,
+    legislation: Legislation,
+    session,
+    parent: Optional[LegislationCommittee] = None,
+) -> None:
+    """Links the bill to a committee, and to its subcommittees"""
+    system_code = item.findtext("systemCode")
+    committee = find_committee(
+        system_code, chamber, legislation.congress_id, parent, session
+    )
+    if committee is None:
+        committee = LegislationCommittee(
+            name=item.findtext("name"),
+            chamber=chamber,
+            congress_id=legislation.congress_id,
+            parent_id=parent.legislation_committee_id if parent else None,
+        )
+        session.add(committee)
+    committee.system_code = system_code
+    committee.committee_type = item.findtext("type") or committee.committee_type
+    session.flush()
+
+    # A bill can be referred to the same committee more than once
+    dates: Dict[str, List[datetime]] = {}
+    for activity in item.findall("activities/item"):
+        when = _time(activity.findtext("date"))
+        if when is not None:
+            name = (activity.findtext("name") or "").lower()
+            dates.setdefault(name, []).append(when)
+
+    link = (
+        session.query(LegislationCommitteeAssociation)
+        .filter(
+            LegislationCommitteeAssociation.legislation_committee_id
+            == committee.legislation_committee_id,
+            LegislationCommitteeAssociation.legislation_id
+            == legislation.legislation_id,
+        )
+        .first()
+    )
+    if link is None:
+        link = LegislationCommitteeAssociation(
+            legislation_committee_id=committee.legislation_committee_id,
+            legislation_id=legislation.legislation_id,
+            congress_id=legislation.congress_id,
+        )
+        session.add(link)
+    link.referred_date = min(dates.get("referred to", []), default=None)
+    link.discharge_date = max(dates.get("discharged from", []), default=None)
+
+    for subcommittee in item.findall("subcommittees/item"):
+        save_committee(subcommittee, chamber, legislation, session, committee)
+
+
+def save_committees(bill: Element, legislation: Legislation, session) -> None:
+    for item in bill.xpath(
+        "committees/item | committees/billCommittees/item | billCommittees/item"
+    ):
         try:
-            # Don't insert duplicates
-            if any(action_dict == a.raw for a in existing_actions):
-                continue
-            session.add(
-                LegislationAction(
-                    legislation_id=bill_object.legislation_id,
-                    action_date=parse(action_dict.get("actionDate")),
-                    text=action_dict.get("text"),
-                    action_type=action_dict.get("type"),
-                    action_code=action_dict.get("actionCode"),
-                    source_code=action_dict.get("sourceSystem", {}).get("code"),
-                    source_name=action_dict.get("sourceSystem", {}).get("name"),
-                    raw=action_dict,
-                )
-            )
-        except Exception as e:
-            print(e)
-            print(action_dict)
-    session.commit()
-    pass
+            chamber = LegislationChamber(item.findtext("chamber"))
+        except ValueError:
+            # Joint committees, which don't have a chamber here
+            continue
+        save_committee(item, chamber, legislation, session)
 
 
-def handle_committees(committee_elements: List[Element], bill_object: Legislation):
-    """
-    Creates or updates LegislationCommittee records and their association to
-    the bill, including subcommittee relationships. Extracts referral and
-    discharge dates from <activities> child elements.
-    """
-    # TODO: Create Committee records using https://github.com/unitedstates/congress-legislators/tree/master/scripts
-
-    session = Session()
-    for committee in committee_elements:
-        obj = {e.tag: e.text for e in committee}
-        existing_obj: LegislationCommittee = (
-            session.query(LegislationCommittee)
-            .filter(
-                LegislationCommittee.system_code == obj["systemCode"],
-                LegislationCommittee.chamber == obj["chamber"],
-            )
-            .first()
-        )
-        if existing_obj is None:
-            new_obj = LegislationCommittee(
-                system_code=obj["systemCode"],
-                chamber=LegislationChamber(obj["chamber"]),
-                name=obj["name"],
-                committee_type=obj["type"],
-            )
-            session.add(new_obj)
-            session.commit()
-            committee_id = new_obj.legislation_committee_id
-        else:
-            committee_id = existing_obj.legislation_committee_id
-        committee_activities = committee.xpath(".//activities/item")
-        com_referred_date = None
-        com_discharge_date = None
-        for activity in committee_activities:
-            a_obj = {e.tag: e.text for e in activity}
-            if a_obj["name"].lower() == "referred to":
-                com_referred_date = a_obj["date"]
-            elif a_obj["name"].lower() == "discharged from":
-                com_discharge_date = a_obj["date"]
-        _ensure_committee_link(
-            committee_id,
-            bill_object.legislation_id,
-            com_referred_date,
-            com_discharge_date,
-        )
-
-        for subcommitte in committee.xpath(".//subcommittees/item"):
-            s_obj = {e.tag: e.text for e in subcommitte}
-            existing_obj = (
-                session.query(LegislationCommittee)
-                .filter(
-                    LegislationCommittee.system_code == s_obj["systemCode"],
-                    LegislationCommittee.chamber == obj["chamber"],
-                )
-                .first()
-            )
-            if existing_obj is None:
-                new_obj = LegislationCommittee(
-                    system_code=s_obj["systemCode"],
-                    chamber=LegislationChamber(obj["chamber"]),
-                    name=s_obj["name"],
-                    subcommittee=committee_id,
-                )
-                session.add(new_obj)
-                session.commit()
-                subcommitte_id = new_obj.legislation_committee_id
-            else:
-                subcommitte_id = existing_obj.legislation_committee_id
-            subcommittee_activities = subcommitte.xpath(".//activities/item")
-            scom_referred_date = None
-            scom_discharge_date = None
-            for activity in subcommittee_activities:
-                a_obj = {e.tag: e.text for e in activity}
-                if a_obj["name"].lower() == "referred to":
-                    scom_referred_date = a_obj["date"]
-                elif a_obj["name"].lower() == "discharged from":
-                    scom_discharge_date = a_obj["date"]
-            _ensure_committee_link(
-                subcommitte_id,
-                bill_object.legislation_id,
-                scom_referred_date,
-                scom_discharge_date,
-            )
-    pass
+def save_subject(name: str, legislation: Legislation, session) -> None:
+    subject = session.query(LegislativeSubject).filter_by(subject=name).first()
+    if subject is None:
+        subject = LegislativeSubject(subject=name, congress_id=legislation.congress_id)
+        session.add(subject)
+        session.flush()
+    link = {
+        "legislation_id": legislation.legislation_id,
+        "legislative_subject_id": subject.legislative_subject_id,
+    }
+    if session.query(LegislativeSubjectAssociation).filter_by(**link).first() is None:
+        session.add(LegislativeSubjectAssociation(**link))
 
 
-def handle_subject(subject: Element, bill_object: Legislation):
-    session = Session()
-    existing_obj: LegislativeSubject = (
-        session.query(LegislativeSubject)
-        .filter(LegislativeSubject.subject == subject.text)
-        .first()
-    )
-    if existing_obj is None:
-        new_obj = LegislativeSubject(
-            subject=subject.text, congress_id=bill_object.congress_id
-        )
-        session.add(new_obj)
-        session.commit()
-        subject_id = new_obj.legislative_subject_id
-    else:
-        subject_id = existing_obj.legislative_subject_id
-
-    existing_obj: LegislativeSubjectAssociation = (
-        session.query(LegislativeSubjectAssociation)
-        .filter(
-            LegislativeSubjectAssociation.legislation_id == bill_object.legislation_id,
-            LegislativeSubjectAssociation.legislative_subject_id == subject_id,
-        )
-        .first()
-    )
-    if existing_obj is None:
-        new_obj = LegislativeSubjectAssociation(
-            legislation_id=bill_object.legislation_id,
-            legislative_subject_id=subject_id,
-        )
-        session.add(new_obj)
-        session.commit()
+def save_policy_area(name: str, legislation: Legislation, session) -> None:
+    area = session.query(LegislativePolicyArea).filter_by(name=name).first()
+    if area is None:
+        area = LegislativePolicyArea(name=name, congress_id=legislation.congress_id)
+        session.add(area)
+        session.flush()
+    link = {
+        "legislation_id": legislation.legislation_id,
+        "legislative_policy_area_id": area.legislative_policy_area_id,
+    }
+    links = session.query(LegislativePolicyAreaAssociation)
+    if links.filter_by(**link).first() is None:
+        session.add(LegislativePolicyAreaAssociation(**link))
 
 
-def handle_policy_area(policy_area: Element, bill_object: Legislation):
-    session = Session()
-    existing_obj: LegislativePolicyArea = (
-        session.query(LegislativePolicyArea)
-        .filter(LegislativePolicyArea.name == policy_area.text)
-        .first()
-    )
-    if existing_obj is None:
-        new_obj = LegislativePolicyArea(
-            name=policy_area.text, congress_id=bill_object.congress_id
-        )
-        session.add(new_obj)
-        session.commit()
-        policy_area_id = new_obj.legislative_policy_area_id
-    else:
-        policy_area_id = existing_obj.legislative_policy_area_id
-    existing_obj: LegislativePolicyAreaAssociation = (
-        session.query(LegislativePolicyAreaAssociation)
-        .filter(
-            LegislativePolicyAreaAssociation.legislation_id
-            == bill_object.legislation_id,
-            LegislativePolicyAreaAssociation.legislative_policy_area_id
-            == policy_area_id,
-        )
-        .first()
-    )
-    if existing_obj is None:
-        new_obj = LegislativePolicyAreaAssociation(
-            legislation_id=bill_object.legislation_id,
-            legislative_policy_area_id=policy_area_id,
-        )
-        session.add(new_obj)
-        session.commit()
-
-
-def parse_status(input_str: str):
-    """
-    Main entry point for parsing a bill status XML document. Extracts bill
-    metadata via XPath, matches it to an existing Legislation record in the
-    database, then delegates to specialized handlers for each data category:
-    committees, actions, policy areas, and legislative subjects.
-    """
-    try:
-        root = etree.fromstring(input_str)
-        # Extract top-level data using XPath queries against the status XML
-        bill_element = root.xpath("//bill")[0]
-        actions = root.xpath("//actions/item")
-        committees = root.xpath("//billCommittees/item")
-        policy_area = root.xpath("//policyArea/name")
-        subjects = root.xpath("//legislativeSubjects/item/name")
-        bill_info = {
-            e.tag: e.text
-            for e in bill_element
-            if e.tag in ["billNumber", "originChamber", "type", "congress", "number"]
+def parse_titles(bill: Element) -> List[dict]:
+    titles = [
+        {
+            "title": item.findtext("title"),
+            "title_type": item.findtext("titleType"),
+            "chamber": item.findtext("chamberName"),
+            "version_code": item.findtext("billTextVersionCode"),
         }
-        # print(bill_info)
-        session = Session()
-        congress: Congress = (
-            session.query(Congress)
-            .filter(Congress.session_number == int(bill_info["congress"]))
-            .first()
+        for item in bill.findall("titles/item")
+    ]
+    return [x for x in titles if x["title"]]
+
+
+def parse_summaries(bill: Element) -> List[dict]:
+    summaries = [
+        {
+            "version_code": item.findtext("versionCode"),
+            "action_date": _date(item.findtext("actionDate")),
+            "action_description": item.findtext("actionDesc"),
+            # Some files have it inside of another element
+            "text": (item.findtext(".//text") or "").strip(),
+        }
+        for item in bill.xpath("summaries//*[versionCode]")
+    ]
+    return [x for x in summaries if x["text"]]
+
+
+def parse_related_bills(bill: Element) -> List[dict]:
+    related = {}
+    for item in bill.findall("relatedBills/item"):
+        key = (
+            int(item.findtext("congress")),
+            item.findtext("type").upper(),
+            int(item.findtext("number")),
         )
-        # print(congress)
-        # TODO: Filter on Legislation type, congress
-        matching_bill: Legislation = (
-            session.query(Legislation)
-            .filter(
-                Legislation.chamber == LegislationChamber(bill_info["originChamber"]),
-                Legislation.number == bill_info["number"],
-                Legislation.congress_id == congress.congress_id,
+        row = related.setdefault(
+            key,
+            {
+                "congress": key[0],
+                "bill_type": key[1],
+                "bill_number": key[2],
+                "title": item.findtext("title"),
+                "relationships": [],
+            },
+        )
+        row["relationships"] += [
+            {"type": x.findtext("type"), "identified_by": x.findtext("identifiedBy")}
+            for x in item.findall("relationshipDetails/item")
+        ]
+    return list(related.values())
+
+
+def parse_status(document: bytes, session, replace: bool = False) -> bool:
+    """
+    Stores what a bill status file says about a bill. Returns False if there was nothing
+    to do, because we don't have the bill or the file is the same as last time.
+    """
+    bill = etree.fromstring(document).find("bill")
+    chamber, legislation_type = BILL_TYPES[
+        (bill.findtext("type") or bill.findtext("billType")).upper()
+    ]
+    legislation: Optional[Legislation] = (
+        session.query(Legislation)
+        .join(Congress, Congress.congress_id == Legislation.congress_id)
+        .filter(
+            Congress.session_number == int(bill.findtext("congress")),
+            Legislation.chamber == chamber,
+            Legislation.legislation_type == legislation_type,
+            Legislation.number == int(bill.findtext("number")),
+        )
+        .first()
+    )
+    if legislation is None:
+        return False
+    updated_at = _time(bill.findtext("updateDate"))
+    if updated_at and legislation.status_updated_at == updated_at and not replace:
+        return False
+
+    save_actions(bill, legislation, session)
+    save_committees(bill, legislation, session)
+    for name in {x for x in bill.xpath(".//policyArea/name/text()")}:
+        save_policy_area(name, legislation, session)
+    for name in {x for x in bill.xpath(".//legislativeSubjects/item/name/text()")}:
+        save_subject(name, legislation, session)
+    for model, rows in [
+        (LegislationTitle, parse_titles(bill)),
+        (LegislationCRSSummary, parse_summaries(bill)),
+        (LegislationRelatedBill, parse_related_bills(bill)),
+    ]:
+        session.query(model).filter(
+            model.legislation_id == legislation.legislation_id
+        ).delete(synchronize_session=False)
+        session.add_all(
+            model(legislation_id=legislation.legislation_id, **x) for x in rows
+        )
+    legislation.status_updated_at = updated_at
+    return True
+
+
+def link_related_bills(session) -> int:
+    """Links related bills to those we have, which may have been imported after them"""
+    linked = 0
+    for name, (chamber, legislation_type) in BILL_TYPES.items():
+        found = (
+            session.query(LegislationRelatedBill, Legislation.legislation_id)
+            .join(
+                Congress, Congress.session_number == LegislationRelatedBill.congress
             )
-            .first()
+            .join(
+                Legislation,
+                (Legislation.congress_id == Congress.congress_id)
+                & (Legislation.number == LegislationRelatedBill.bill_number),
+            )
+            .filter(
+                LegislationRelatedBill.related_legislation_id.is_(None),
+                LegislationRelatedBill.bill_type == name,
+                Legislation.chamber == chamber,
+                Legislation.legislation_type == legislation_type,
+            )
+            .all()
         )
-        if matching_bill is None:
-            print("Did not find bill")
-            return
-            # matching_bill = Legislation(legislation_id=1)
-        handle_committees(committees, matching_bill)
-
-        parse_status_actions(actions, matching_bill)
-
-        if policy_area:
-            handle_policy_area(policy_area[0], matching_bill)
-        for subject in subjects:
-            handle_subject(subject, matching_bill)
-    except Exception as e:
-        print(e)
-        print(bill_info)
-        raise e
+        for related, legislation_id in found:
+            related.related_legislation_id = legislation_id
+        linked += len(found)
+    return linked
 
 
-def parse_archive(f_path: str):
-    archive = ZipFile(f_path)
-    for file in archive.namelist():
-        r = archive.open(file, "r").read()
-        parse_status(r)
+def parse_archive(f_path: str, session, replace: bool = False) -> Dict[str, int]:
+    """Imports every file of an archive, one transaction per bill"""
+    counts = {"files": 0, "saved": 0, "failed": 0}
+    with ZipFile(f_path) as archive:
+        for name in archive.namelist():
+            counts["files"] += 1
+            try:
+                counts["saved"] += parse_status(archive.read(name), session, replace)
+                session.commit()
+            except Exception:
+                logger.exception(f"Error importing {name}")
+                session.rollback()
+                counts["failed"] += 1
+    return counts

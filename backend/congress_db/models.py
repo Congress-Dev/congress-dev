@@ -510,6 +510,9 @@ class Legislation(Base):
     policy_areas = Column(ARRAY(String), index=True)
     legislative_subjects = Column(ARRAY(String), index=True)
 
+    # updateDate of the bill status file that was imported last
+    status_updated_at = Column(DateTime(timezone=False))
+
     def to_dict(self):
         boi = {
             "bill_id": str(self.legislation_id),
@@ -554,6 +557,8 @@ class LegislationVersion(Base):
     parsed_at = Column(DateTime(timezone=False))
     # Why that didn't finish. The result of the parser before it is then still there.
     parse_error = Column(String)
+    # Which MATCHER_VERSION of sections.py compared the sections with other versions last
+    matcher_version = Column(Integer)
 
     def to_dict(self):
         boi = {
@@ -691,6 +696,59 @@ class LegislationContent(Base):
         return {k: v for (k, v) in boi.items() if v is not None and v != {}}
 
 
+class LegislationSectionMatch(Base):
+    """
+    Where a section of a bill comes from in the earlier versions of the bill. Only bills
+    with more than one version have these. See congress_parser/sections.py.
+    """
+
+    __tablename__ = "legislation_section_match"
+
+    legislation_content_id = Column(
+        Integer,
+        ForeignKey("legislation_content.legislation_content_id", ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    legislation_version_id = Column(
+        Integer,
+        ForeignKey("legislation_version.legislation_version_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+
+    # The most similar section of an earlier version, empty if the section is new
+    previous_content_id = Column(
+        Integer,
+        ForeignKey("legislation_content.legislation_content_id", ondelete="CASCADE"),
+        index=True,
+    )
+    # How it was found: "text", "ident" or "heading"
+    method = Column(String)
+    # How much of the text of the two sections is the same, from 0 to 1
+    similarity = Column(Float)
+
+    # The earliest section in the chain of matches, and its version. It's the section
+    # itself if that is new.
+    first_content_id = Column(
+        Integer,
+        ForeignKey("legislation_content.legislation_content_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    first_version_id = Column(
+        Integer,
+        ForeignKey("legislation_version.legislation_version_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+
+    # How much of the text was anywhere in any earlier version, from 0 to 1. Empty in the
+    # first version of the bill.
+    carried_over = Column(Float)
+    word_count = Column(Integer, nullable=False)
+
+
 class LegislationActionParse(Base):
     """
     Represents a parsed action in a piece of legislation
@@ -817,6 +875,85 @@ class LegislationAction(Base):
 
     raw = Column(JSONB)
     created_at = Column(DateTime(timezone=False), server_default=func.now())
+
+
+class LegislationTitle(Base):
+    """
+    One of the titles of a bill, such as the official title or a short title. Bills that
+    others were added to often have a short title for each of them.
+    """
+
+    __tablename__ = "legislation_title"
+
+    legislation_title_id = Column(Integer, primary_key=True)
+    legislation_id = Column(
+        Integer,
+        ForeignKey("legislation.legislation_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    title = Column(String, nullable=False)
+    title_type = Column(String)  # "Official Title as Introduced"
+    chamber = Column(String)  # "House" or "Senate", most types don't have one
+    version_code = Column(String)  # The version of the text it is from, like "EH"
+
+
+class LegislationCRSSummary(Base):
+    """
+    A summary of a version of a bill by the Congressional Research Service
+    """
+
+    __tablename__ = "legislation_crs_summary"
+
+    legislation_crs_summary_id = Column(Integer, primary_key=True)
+    legislation_id = Column(
+        Integer,
+        ForeignKey("legislation.legislation_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    version_code = Column(String)  # Their own numbering, "00" is as introduced
+    action_date = Column(Date)
+    action_description = Column(String)  # "Introduced in House"
+    text = Column(String, nullable=False)  # HTML
+
+
+class LegislationRelatedBill(Base):
+    """
+    A bill that the House, the Senate or the Congressional Research Service say is related
+    """
+
+    __tablename__ = "legislation_related_bill"
+    __table_args__ = (
+        UniqueConstraint(
+            "legislation_id",
+            "congress",
+            "bill_type",
+            "bill_number",
+            name="unq_legislation_related_bill",
+        ),
+    )
+
+    legislation_related_bill_id = Column(Integer, primary_key=True)
+    legislation_id = Column(
+        Integer,
+        ForeignKey("legislation.legislation_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    # As in the source, because we don't have every bill
+    congress = Column(Integer, nullable=False)  # 119, not a congress_id
+    bill_type = Column(String, nullable=False)  # "HR"
+    bill_number = Column(Integer, nullable=False)
+    title = Column(String)
+    related_legislation_id = Column(
+        Integer,
+        ForeignKey("legislation.legislation_id", ondelete="SET NULL"),
+        index=True,
+    )
+
+    # [{"type": "Identical bill", "identified_by": "CRS"}]
+    relationships = Column(JSONB, nullable=False)
 
 
 class USCRelease(Base):
