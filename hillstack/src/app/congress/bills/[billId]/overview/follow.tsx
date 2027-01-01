@@ -26,6 +26,7 @@ export function LegislationFollow({
 		onSuccess: () => {
 			utils.user.legislationFollowing.invalidate();
 			utils.user.legislationFeed.invalidate();
+			utils.tracking.followedBills.invalidate();
 		},
 	});
 

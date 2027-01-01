@@ -63,17 +63,23 @@ export default function InterestsPage() {
 		}
 	}, [interest?.interest_text]);
 
+	// The tracking page is of these sections too
+	const refresh = () => {
+		utils.user.interestGet.invalidate();
+		utils.tracking.sections.invalidate();
+	};
+
 	const saveMutation = api.user.interestSave.useMutation({
-		onSuccess: () => utils.user.interestGet.invalidate(),
+		onSuccess: refresh,
 	});
 
 	const toggleMutation = api.user.interestToggleSection.useMutation({
-		onSuccess: () => utils.user.interestGet.invalidate(),
+		onSuccess: refresh,
 	});
 
 	const addMutation = api.user.interestAddSection.useMutation({
 		onSuccess: () => {
-			utils.user.interestGet.invalidate();
+			refresh();
 			setAddIdent('');
 			setShowAddField(false);
 		},
