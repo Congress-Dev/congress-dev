@@ -1,34 +1,22 @@
-import { Box, Card, Toolbar, Typography } from '@mui/material';
+import {
+	Box,
+	Card,
+	CircularProgress,
+	List,
+	ListItemButton,
+	ListItemText,
+	ListSubheader,
+	Typography,
+} from '@mui/material';
 import type { Params } from 'next/dist/server/request/params';
+import Link from 'next/link';
+import { Suspense } from 'react';
+import type { DiffTreeNode as TreeNode } from '~/server/api/helpers/bill';
 import { api } from '~/trpc/server';
 
 const cleanStr = (input: string | null) =>
 	input?.replace(/<usccite\b[^>]*>(.*?)<\/usccite>/gs, '$1');
 
-interface TreeNode {
-	id: number;
-	usc_content_id: number;
-	section_display: string | null;
-	heading: string | null;
-	parent_id: number | null;
-	content_str: string | null;
-	children: TreeNode[];
-	isTarget: boolean;
-	isOnPath: boolean;
-	diffIds?: number[];
-	metadata?: TreeNodeMetadata;
-}
-
-interface TreeNodeMetadata {
-	usc_chapter: {
-		short_title: string | null;
-		long_title: string | null;
-	} | null;
-	usc_section: {
-		number: string | null;
-		heading: string | null;
-	} | null;
-}
 interface NodeProps {
 	node: TreeNode;
 	diffs: Record<number, Diff>;
@@ -36,24 +24,14 @@ interface NodeProps {
 }
 
 interface Diff {
-	usc_content_id: number;
 	section_display: string | null;
 	heading: string | null;
 	content_str: string | null;
-	usc_section: {
-		number: string | null;
-		heading: string | null;
-	} | null;
-	usc_content_diff_id: number | null;
-	usc_chapter: {
-		short_title: string | null;
-		long_title: string | null;
-	} | null;
 }
 
 const INDENT = 18;
 
-const ContentDisplay = (content: TreeNode) => {
+const ContentDisplay = (content: Diff) => {
 	return (
 		<Box>
 			<Box sx={{ display: 'flex' }}>
@@ -142,18 +120,11 @@ const DiffTreeNode: React.FC<NodeProps> = ({ node, diffs, depth = 0 }) => {
 				>
 					<span>
 						<ContentDisplay
-							{...{
-								...theDiff,
-								section_display:
-									theDiff.section_display ??
-									node.section_display,
-								heading: theDiff.heading ?? node.heading,
-								id: 0,
-								parent_id: 0,
-								children: [],
-								isTarget: false,
-								isOnPath: false,
-							}}
+							content_str={theDiff.content_str}
+							heading={theDiff.heading ?? node.heading}
+							section_display={
+								theDiff.section_display ?? node.section_display
+							}
 						/>
 					</span>
 				</div>
@@ -165,7 +136,7 @@ const DiffTreeNode: React.FC<NodeProps> = ({ node, diffs, depth = 0 }) => {
 						<DiffTreeNode
 							depth={depth + 1}
 							diffs={diffs}
-							key={child.id}
+							key={child.usc_content_id}
 							node={child}
 						/>
 					))}
@@ -175,43 +146,105 @@ const DiffTreeNode: React.FC<NodeProps> = ({ node, diffs, depth = 0 }) => {
 	);
 };
 
-/**
- * Tree renderer root
- */
-const DiffTree: React.FC<{
-	tree: TreeNode;
-	diffs: Record<number, Diff>;
-}> = ({ tree, diffs }) => {
-	return (
-		<div style={{ padding: '8px 0' }}>
-			<DiffTreeNode diffs={diffs} node={tree} />
-		</div>
-	);
-};
+async function SectionChanges({
+	billId,
+	sectionId,
+}: {
+	billId: number;
+	sectionId: number;
+}) {
+	const { diffs, tree } = await api.bill.diffs({ id: billId, sectionId });
+
+	return tree.map((title) => (
+		<Box key={title.usc_content_id} sx={{ py: 1 }}>
+			<DiffTreeNode diffs={diffs} node={title} />
+		</Box>
+	));
+}
 
 export default async function BillChangesPage({
 	params,
+	searchParams,
 }: {
 	params: Promise<Params>;
+	searchParams: Promise<{ section?: string }>;
 }) {
-	const { billId } = await params;
+	const billId = Number((await params).billId as string);
+	const picked = Number((await searchParams).section);
 
-	const data = await api.bill.diffs({
-		id: Number(billId as string),
-	});
+	const sections = await api.bill.diffSections({ id: billId });
+	const section =
+		sections.find((x) => x.usc_section_id === picked) ?? sections[0];
 
-	return data.mergedTree?.map((level) => (
-		<Box key={level.id} sx={{ mb: 2 }}>
-			<Card>
-				<Toolbar variant='dense'>
-					<Typography sx={{ mr: 1 }} variant='subtitle1'>
-						{`U.S.C ${level.metadata?.usc_chapter?.short_title} - ${level.metadata?.usc_chapter?.long_title}`}
-					</Typography>
-				</Toolbar>
-				<Box sx={{ px: 2 }}>
-					<DiffTree diffs={data.diffs} tree={level} />
-				</Box>
+	if (!section) {
+		return (
+			<Typography sx={{ p: 2 }}>
+				This bill doesn't change the US Code.
+			</Typography>
+		);
+	}
+
+	const titles = new Map<string, typeof sections>();
+	for (const x of sections) {
+		const title = `${x.usc_chapter.short_title} - ${x.usc_chapter.long_title ?? ''}`;
+		const list = titles.get(title) ?? [];
+		list.push(x);
+		titles.set(title, list);
+	}
+
+	return (
+		<Box
+			sx={{
+				display: 'flex',
+				flexDirection: { xs: 'column', md: 'row' },
+				alignItems: { md: 'flex-start' },
+				gap: 2,
+			}}
+		>
+			<Card
+				component='nav'
+				sx={{
+					width: { md: 320 },
+					flexShrink: 0,
+					maxHeight: { xs: '35vh', md: '75vh' },
+					overflowY: 'auto',
+				}}
+			>
+				{[...titles].map(([title, items]) => (
+					<List
+						dense
+						key={title}
+						subheader={
+							<ListSubheader>{`U.S.C ${title}`}</ListSubheader>
+						}
+					>
+						{items.map((x) => (
+							<ListItemButton
+								component={Link}
+								href={`?section=${x.usc_section_id}`}
+								key={x.usc_section_id}
+								scroll={false}
+								selected={x === section}
+							>
+								<ListItemText
+									primary={`${x.usc_section.section_display ?? ''} ${x.usc_section.heading ?? ''}`}
+								/>
+							</ListItemButton>
+						))}
+					</List>
+				))}
+			</Card>
+			<Card sx={{ flex: 1, minWidth: 0, px: 2 }}>
+				<Suspense
+					fallback={<CircularProgress sx={{ m: 2 }} />}
+					key={section.usc_section_id}
+				>
+					<SectionChanges
+						billId={billId}
+						sectionId={section.usc_section_id}
+					/>
+				</Suspense>
 			</Card>
 		</Box>
-	));
+	);
 }

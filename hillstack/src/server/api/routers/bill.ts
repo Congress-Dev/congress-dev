@@ -1,11 +1,18 @@
-import { Prisma } from 'generated/prisma/client';
+import { Prisma, type PrismaClient } from 'generated/prisma/client';
 import { legislationchamber } from 'generated/prisma/enums';
 import { z } from 'zod';
-import {
-	buildNestedDiffTrees,
-	mergeDiffTrees,
-} from '~/server/api/helpers/bill';
+import { buildDiffTree } from '~/server/api/helpers/bill';
 import { createTRPCRouter, publicProcedure } from '~/server/api/trpc';
+
+/** The version of the bill whose changes are shown */
+async function getDiffVersionId(db: PrismaClient, legislation_id: number) {
+	const latest = await db.legislation_version.findFirst({
+		where: { legislation_id },
+		orderBy: { legislation_version_id: 'desc' },
+		select: { version_id: true },
+	});
+	return latest?.version_id ?? null;
+}
 
 export const billRouter = createTRPCRouter({
 	get: publicProcedure
@@ -351,75 +358,74 @@ export const billRouter = createTRPCRouter({
 				amount: Number(appropriation.amount),
 			}));
 		}),
-	diffs: publicProcedure
-		.input(
-			z.object({
-				id: z.number(),
-			}),
-		)
+	/** The sections of the US Code that the bill changes, without the changes */
+	diffSections: publicProcedure
+		.input(z.object({ id: z.number() }))
 		.query(async ({ input, ctx }) => {
-			const legislation = await ctx.db.legislation.findUniqueOrThrow({
+			const version_id = await getDiffVersionId(ctx.db, input.id);
+			if (version_id === null) return [];
+
+			const rows = await ctx.db.usc_content_diff.findMany({
+				distinct: ['usc_section_id'],
 				select: {
-					legislation_version: {
-						select: {
-							version_id: true,
-						},
-					},
-				},
-				where: { legislation_id: input.id },
-			});
-
-			const latestVersion =
-				legislation.legislation_version[
-					legislation.legislation_version.length - 1
-				];
-
-			if (!latestVersion) {
-				return { diffs: [], mergedTree: null };
-			}
-
-			const diffs = await ctx.db.usc_content_diff.findMany({
-				select: {
-					usc_content_id: true,
-					usc_content_diff_id: true,
-					section_display: true,
-					heading: true,
-					content_str: true,
+					usc_section_id: true,
 					usc_chapter: {
-						select: {
-							short_title: true,
-							long_title: true,
-						},
+						select: { short_title: true, long_title: true },
 					},
 					usc_section: {
 						select: {
-							number: true,
+							section_display: true,
 							heading: true,
+							number: true,
 						},
 					},
 				},
-				where: {
-					version_id: latestVersion.version_id,
-				},
-				orderBy: [
-					{ usc_chapter: { short_title: 'asc' } },
-					{ usc_section: { number: 'asc' } },
-					{ usc_content_id: 'asc' },
-				],
+				where: { version_id },
 			});
 
-			const allDiffTrees = await buildNestedDiffTrees(ctx.db, diffs);
-			const mergedTree = mergeDiffTrees(allDiffTrees);
+			const compare = new Intl.Collator('en', { numeric: true }).compare;
+			return rows.sort(
+				(a, b) =>
+					compare(
+						a.usc_chapter.short_title ?? '',
+						b.usc_chapter.short_title ?? '',
+					) ||
+					compare(
+						a.usc_section.number ?? '',
+						b.usc_section.number ?? '',
+					),
+			);
+		}),
+
+	/** What the bill changes in one section */
+	diffs: publicProcedure
+		.input(z.object({ id: z.number(), sectionId: z.number() }))
+		.query(async ({ input, ctx }) => {
+			const version_id = await getDiffVersionId(ctx.db, input.id);
+			const diffs =
+				version_id === null
+					? []
+					: await ctx.db.usc_content_diff.findMany({
+							select: {
+								usc_content_id: true,
+								section_display: true,
+								heading: true,
+								content_str: true,
+							},
+							where: {
+								version_id,
+								usc_section_id: input.sectionId,
+							},
+						});
 
 			return {
-				diffs: diffs.reduce(
-					(acc, diff) => {
-						acc[diff.usc_content_id] = diff;
-						return acc;
-					},
-					{} as { [key: number]: (typeof diffs)[0] },
+				diffs: Object.fromEntries(
+					diffs.map((diff) => [diff.usc_content_id, diff]),
 				),
-				mergedTree,
+				tree: await buildDiffTree(
+					ctx.db,
+					diffs.map((diff) => diff.usc_content_id),
+				),
 			};
 		}),
 });
