@@ -3,6 +3,7 @@
 import { Box, Button, Card, Link as MuiLink, Typography } from '@mui/material';
 import Link from 'next/link';
 import { useState } from 'react';
+import { colors } from '~/theme/tokens';
 import type { RouterOutputs } from '~/trpc/react';
 import { formatUSCodeHeading } from '~/utils/uscode';
 
@@ -32,7 +33,7 @@ export function TitleOverview({ titles }: { titles: Map<string, Section[]> }) {
 
 	return (
 		<Card sx={{ mb: 2, px: 2, py: 1 }}>
-			<Typography component='h2'>
+			<Typography component='h2' sx={{ mt: 1 }} variant='h3'>
 				{`Overview: ${plural(rows.length, 'title')} of the US Code changed`}
 			</Typography>
 			<Typography color='textSecondary' sx={{ my: 1 }} variant='body2'>
@@ -69,8 +70,7 @@ export function TitleOverview({ titles }: { titles: Map<string, Section[]> }) {
 								height: 6,
 								minWidth: 2,
 								width: `${(changes / most) * 100}%`,
-								bgcolor: 'primary.main',
-								borderRadius: 1,
+								bgcolor: colors.gold,
 							}}
 						/>
 						{sections.length <= FEW_SECTIONS &&

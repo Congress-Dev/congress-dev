@@ -169,3 +169,12 @@ export function formatReleaseDate(date: Date | null): string {
 			})
 		: '';
 }
+
+/** The names of titles are stored in capitals */
+export function titleCase(name: string): string {
+	return name
+		.toLowerCase()
+		.replace(/(?!^)\b(and|of|the)\b|\b\w/g, (word, small) =>
+			small ? word : word.toUpperCase(),
+		);
+}

@@ -1,6 +1,6 @@
 'use client';
 import { Button } from '@mui/material';
-import { useSession } from 'next-auth/react';
+import { signIn, useSession } from 'next-auth/react';
 import { api } from '~/trpc/react';
 
 export function LegislatorFollow({ bioguide_id }: { bioguide_id: string }) {
@@ -26,17 +26,21 @@ export function LegislatorFollow({ bioguide_id }: { bioguide_id: string }) {
 
 	return (
 		<Button
-			disabled={!session || isFetching || mutation.isPending}
+			disabled={isFetching || mutation.isPending}
 			loading={isFetching || mutation.isPending}
 			onClick={() => {
+				if (!session) {
+					signIn('google', { redirect: false });
+					return;
+				}
 				mutation.mutate({
 					bioguide_id,
 				});
 			}}
-			size='small'
-			variant={following ? 'contained' : 'outlined'}
+			size='large'
+			variant={following ? 'outlined' : 'contained'}
 		>
-			{!session ? 'Login to Follow' : following ? 'Unfollow' : 'Follow'}
+			{!session ? 'Sign in to follow' : following ? 'Unfollow' : 'Follow'}
 		</Button>
 	);
 }

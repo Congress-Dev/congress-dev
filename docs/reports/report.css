@@ -1,0 +1,32 @@
+/* Congress.dev report style. Colors and font follow hillstack/src/theme/utils.ts.
+   A report sets its own footer with @page { @bottom-left { content: "..." } } */
+@font-face{font-family:"Nunito Sans";src:url(nunito-sans.woff2);font-weight:200 1000}
+:root{--bg:#0f1214;--bar:#131b22;--card:#1b1e20;--line:#2c3033;--text:#e0e1e1;--muted:#a3abb5;--blue:#90caf9;--purple:#8929f6;--green:#66bb6a;--amber:#ffa726}
+@page{size:Letter;margin:16mm 0 17mm;background:#0f1214;
+ @bottom-left{content:"Congress.Dev";font:8pt "Nunito Sans";color:#a3abb5;padding-left:17mm}
+ @bottom-right{content:counter(page) " / " counter(pages);font:8pt "Nunito Sans";color:#a3abb5;padding-right:17mm}}
+@page:first{margin-top:0}
+main{padding:0 17mm}
+*{box-sizing:border-box}
+html,body{background:var(--bg);margin:0;-webkit-print-color-adjust:exact}
+body{font:10.3pt/1.5 "Nunito Sans",sans-serif;color:var(--text)}
+a{color:var(--blue);text-decoration:none} p{margin:0 0 6pt;orphans:3;widows:3}
+.mast{margin:0 0 16pt;padding:0 17mm 20pt;background:var(--bar);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:9pt;padding:13pt 0;font-size:13pt;font-weight:300;color:#fff}
+.brand img{height:25pt}
+h1{font-size:31pt;line-height:1.1;font-weight:800;color:#fff;margin:16pt 0 9pt;letter-spacing:-.3pt}
+.pill{display:inline-block;border-radius:20pt;padding:2pt 9pt;font-size:8.5pt;font-weight:700;background:var(--purple);color:#fff}
+.date{color:var(--muted);margin-left:8pt}
+.lead{font-size:12pt;margin:0 0 4pt}
+h2{font-size:16pt;line-height:1.2;color:#fff;margin:18pt 0 9pt;font-weight:800;break-after:avoid}
+h2 .pill{vertical-align:3pt;margin-left:5pt}
+.card{background:var(--card);border:1px solid var(--line);border-radius:5pt;padding:11pt 14pt 7pt;margin:0 0 9pt;break-inside:avoid}
+h3{font-size:12pt;line-height:1.3;margin:0 0 3pt;color:var(--blue);font-weight:700}
+.card img{display:block;width:100%;object-fit:cover;border:1px solid var(--line);border-radius:4pt;margin:8pt 0 5pt}
+.cap{font-size:8.7pt;color:var(--muted);margin:0 0 4pt}
+ul.list{list-style:none;margin:0;padding:0} .list li{padding:6.5pt 0;border-bottom:1px solid var(--line);break-inside:avoid}
+.list li:last-child{border:0} .list b{color:#fff}
+.row{display:grid;grid-template-columns:62pt 1fr 76pt;gap:9pt;align-items:center;font-size:9.5pt;margin:5pt 0}
+.track{height:7pt;border-radius:4pt;background:#2a3036;position:relative;overflow:hidden}
+.track i{position:absolute;inset:0 auto 0 0;border-radius:4pt;background:var(--blue)} .track i.was{background:#4c6e8b}
+.row span:last-child{text-align:right;color:var(--muted);white-space:nowrap} .row strong{color:#fff}

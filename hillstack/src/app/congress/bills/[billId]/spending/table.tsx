@@ -104,8 +104,17 @@ export default function BillSpendingTable({
 		// },
 	];
 
+	if (rows.length === 0) {
+		return (
+			<Typography>
+				No appropriations were found in the text of this bill.
+			</Typography>
+		);
+	}
+
 	return (
 		<DataGrid
+			autoHeight
 			columns={columns}
 			disableRowSelectionOnClick
 			rowHeight={35}

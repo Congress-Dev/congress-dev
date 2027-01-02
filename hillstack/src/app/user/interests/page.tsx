@@ -10,16 +10,15 @@ import {
 	Button,
 	Chip,
 	CircularProgress,
-	Container,
 	Divider,
 	IconButton,
-	Paper,
 	TextField,
 	Tooltip,
 	Typography,
 } from '@mui/material';
 import { useSession } from 'next-auth/react';
 import { type ChangeEvent, useEffect, useMemo, useState } from 'react';
+import { PageBand, PageContainer, SignInPrompt } from '~/components/ui';
 import { api } from '~/trpc/react';
 
 type MatchItem = {
@@ -108,262 +107,275 @@ export default function InterestsPage() {
 
 	if (status === 'loading') {
 		return (
-			<Container maxWidth='md' sx={{ py: 4 }}>
+			<PageContainer sx={{ py: 4 }}>
 				<CircularProgress />
-			</Container>
+			</PageContainer>
 		);
 	}
 
 	if (!session) {
 		return (
-			<Container maxWidth='md' sx={{ py: 4 }}>
-				<Alert severity='info'>
-					Please log in to manage your policy interests.
-				</Alert>
-			</Container>
+			<SignInPrompt title='Your policy interests'>
+				Sign in to describe what you care about and find the sections of
+				the US Code that match.
+			</SignInPrompt>
 		);
 	}
 
 	return (
-		<Container maxWidth='md' sx={{ py: 4 }}>
-			<Typography gutterBottom variant='h1'>
-				Your Policy Interests
-			</Typography>
-			<Typography color='textSecondary' sx={{ mb: 3 }} variant='body2'>
-				Describe what policy areas you care about in plain language.
-				The system will find matching US Code sections and alert you
-				when new legislation touches them.
-			</Typography>
-
-			<Paper elevation={2} sx={{ p: 3, mb: 3 }}>
-				<TextField
-					fullWidth
-					helperText='Be specific for better matches. Up to 500 characters.'
-					label='What policy areas do you care about?'
-					maxRows={6}
-					minRows={3}
-					multiline
-					onChange={(e: ChangeEvent<HTMLInputElement>) =>
-						setText(e.target.value.slice(0, 500))
-					}
-					placeholder='e.g. "Medicare billing and reimbursement policy for rural critical access hospitals"'
-					value={text}
-				/>
-				<Box
-					sx={{ mt: 2, display: 'flex', alignItems: 'center', gap: 1 }}
-				>
-					<Button
-						disabled={
-							!text.trim() ||
-							saveMutation.isPending ||
-							text === interest?.interest_text
-						}
-						onClick={() =>
-							saveMutation.mutate({ interest_text: text })
-						}
-						startIcon={
-							saveMutation.isPending ? (
-								<CircularProgress size={16} />
-							) : (
-								<AutorenewIcon />
-							)
-						}
-						variant='contained'
-					>
-						{saveMutation.isPending
-							? 'Finding matches…'
-							: interest?.interest_text
-								? 'Update interests'
-								: 'Find matching sections'}
-					</Button>
-					{saveMutation.isError && (
-						<Typography color='error' variant='caption'>
-							Failed to save. Please try again.
-						</Typography>
-					)}
-				</Box>
-			</Paper>
-
-			{isLoading && <CircularProgress />}
-
-			{interest && rawMatches.length > 0 && (
-				<Paper elevation={2} sx={{ p: 3 }}>
-					<Box
-						sx={{
-							display: 'flex',
-							alignItems: 'center',
-							justifyContent: 'space-between',
-							mb: 2,
-						}}
-					>
-						<Typography variant='h2'>
-							Matched US Code Sections
-						</Typography>
-						<Chip
-							label={`${activeCount} active`}
-							size='small'
-							variant='outlined'
+		<>
+			<PageBand
+				description='Describe the policy areas that you care about in plain words. Matching sections of the US Code are found, and you are told when new bills would change them.'
+				title='Your policy interests'
+			/>
+			<PageContainer sx={{ py: 4 }}>
+				<Box sx={{ maxWidth: 820 }}>
+					<Box sx={{ mb: 5 }}>
+						<TextField
+							fullWidth
+							helperText='Be specific for better matches. Up to 500 characters.'
+							label='What policy areas do you care about?'
+							maxRows={6}
+							minRows={3}
+							multiline
+							onChange={(e: ChangeEvent<HTMLInputElement>) =>
+								setText(e.target.value.slice(0, 500))
+							}
+							placeholder='e.g. "Medicare billing and reimbursement policy for rural critical access hospitals"'
+							value={text}
 						/>
+						<Box
+							sx={{
+								mt: 2,
+								display: 'flex',
+								alignItems: 'center',
+								gap: 1,
+							}}
+						>
+							<Button
+								disabled={
+									!text.trim() ||
+									saveMutation.isPending ||
+									text === interest?.interest_text
+								}
+								onClick={() =>
+									saveMutation.mutate({ interest_text: text })
+								}
+								startIcon={
+									saveMutation.isPending ? (
+										<CircularProgress size={16} />
+									) : (
+										<AutorenewIcon />
+									)
+								}
+								variant='contained'
+							>
+								{saveMutation.isPending
+									? 'Finding matches…'
+									: interest?.interest_text
+										? 'Update interests'
+										: 'Find matching sections'}
+							</Button>
+							{saveMutation.isError && (
+								<Typography color='error' variant='caption'>
+									Failed to save. Please try again.
+								</Typography>
+							)}
+						</Box>
 					</Box>
 
-					{(Object.entries(grouped) as [string, MatchItem[]][]).map(
-						([titleLabel, sections]) => (
-							<Box key={titleLabel} sx={{ mb: 2 }}>
-								<Typography
-									color='textSecondary'
-									sx={{ mb: 0.5 }}
-									variant='subtitle2'
-								>
-									{titleLabel}
+					{isLoading && <CircularProgress />}
+
+					{interest && rawMatches.length > 0 && (
+						<Box>
+							<Box
+								sx={{
+									display: 'flex',
+									alignItems: 'center',
+									justifyContent: 'space-between',
+									mb: 2,
+								}}
+							>
+								<Typography variant='h2'>
+									Matched US Code sections
 								</Typography>
-								{sections.map((match) => {
-									const sectionSlug =
-										match.usc_ident
-											?.split('/')
-											.slice(3)
-											.join('/') ?? '';
-									const heading =
-										match.usc_ident
-											? sectionHeadings[
-													match.usc_ident
-												]
+								<Chip
+									label={`${activeCount} active`}
+									size='small'
+									variant='outlined'
+								/>
+							</Box>
+
+							{(
+								Object.entries(grouped) as [
+									string,
+									MatchItem[],
+								][]
+							).map(([titleLabel, sections]) => (
+								<Box key={titleLabel} sx={{ mb: 2 }}>
+									<Typography
+										color='textSecondary'
+										sx={{ mb: 0.5 }}
+										variant='subtitle2'
+									>
+										{titleLabel}
+									</Typography>
+									{sections.map((match) => {
+										const sectionSlug =
+											match.usc_ident
+												?.split('/')
+												.slice(3)
+												.join('/') ?? '';
+										const heading = match.usc_ident
+											? sectionHeadings[match.usc_ident]
 											: undefined;
-									return (
-										<Box
-											key={
-												match.user_interest_usc_content_id
-											}
-											sx={{
-												display: 'flex',
-												alignItems: 'center',
-												py: 0.5,
-												opacity: match.is_active
-													? 1
-													: 0.45,
-											}}
-										>
-											<Tooltip
-												title={
-													match.is_active
-														? 'Click to deselect this section'
-														: 'Click to restore this section'
+										return (
+											<Box
+												key={
+													match.user_interest_usc_content_id
 												}
+												sx={{
+													display: 'flex',
+													alignItems: 'center',
+													py: 0.5,
+													opacity: match.is_active
+														? 1
+														: 0.45,
+												}}
 											>
-												<IconButton
-													onClick={() =>
-														toggleMutation.mutate({
-															user_interest_usc_content_id:
-																match.user_interest_usc_content_id,
-															is_active:
-																!match.is_active,
-														})
+												<Tooltip
+													title={
+														match.is_active
+															? 'Click to deselect this section'
+															: 'Click to restore this section'
 													}
-													size='small'
-													sx={{ mr: 1 }}
 												>
-													{match.is_active ? (
-														<CheckBoxIcon
-															color='primary'
-															fontSize='small'
-														/>
-													) : (
-														<CheckBoxOutlineBlankIcon fontSize='small' />
-													)}
-												</IconButton>
-											</Tooltip>
-											<Typography
-												sx={{ fontFamily: 'monospace', flexShrink: 0 }}
-												variant='body2'
-											>
-												{sectionSlug}
-											</Typography>
-											{heading && (
+													<IconButton
+														onClick={() =>
+															toggleMutation.mutate(
+																{
+																	user_interest_usc_content_id:
+																		match.user_interest_usc_content_id,
+																	is_active:
+																		!match.is_active,
+																},
+															)
+														}
+														size='small'
+														sx={{ mr: 1 }}
+													>
+														{match.is_active ? (
+															<CheckBoxIcon
+																color='primary'
+																fontSize='small'
+															/>
+														) : (
+															<CheckBoxOutlineBlankIcon fontSize='small' />
+														)}
+													</IconButton>
+												</Tooltip>
 												<Typography
-													color='textSecondary'
 													sx={{
-														ml: 1,
-														overflow: 'hidden',
-														textOverflow: 'ellipsis',
-														whiteSpace: 'nowrap',
+														fontFamily: 'monospace',
+														flexShrink: 0,
 													}}
 													variant='body2'
 												>
-													— {heading}
+													{sectionSlug}
 												</Typography>
-											)}
-											{match.match_source ===
-												'manual' && (
-												<Chip
-													label='manual'
-													size='small'
-													sx={{ ml: 1, flexShrink: 0 }}
-													variant='outlined'
-												/>
-											)}
-										</Box>
-									);
-								})}
-								<Divider sx={{ mt: 1 }} />
+												{heading && (
+													<Typography
+														color='textSecondary'
+														sx={{
+															ml: 1,
+															overflow: 'hidden',
+															textOverflow:
+																'ellipsis',
+															whiteSpace:
+																'nowrap',
+														}}
+														variant='body2'
+													>
+														— {heading}
+													</Typography>
+												)}
+												{match.match_source ===
+													'manual' && (
+													<Chip
+														label='manual'
+														size='small'
+														sx={{
+															ml: 1,
+															flexShrink: 0,
+														}}
+														variant='outlined'
+													/>
+												)}
+											</Box>
+										);
+									})}
+									<Divider sx={{ mt: 1 }} />
+								</Box>
+							))}
+
+							<Box sx={{ mt: 2 }}>
+								{showAddField ? (
+									<Box sx={{ display: 'flex', gap: 1 }}>
+										<TextField
+											label='USC citation'
+											onChange={(
+												e: ChangeEvent<HTMLInputElement>,
+											) => setAddIdent(e.target.value)}
+											placeholder='/us/usc/t42/s1395'
+											size='small'
+											value={addIdent}
+										/>
+										<Button
+											disabled={
+												!addIdent.trim() ||
+												addMutation.isPending
+											}
+											onClick={() =>
+												addMutation.mutate({
+													usc_ident: addIdent,
+												})
+											}
+											variant='contained'
+										>
+											Add
+										</Button>
+										<Button
+											onClick={() =>
+												setShowAddField(false)
+											}
+											variant='outlined'
+										>
+											Cancel
+										</Button>
+									</Box>
+								) : (
+									<Button
+										onClick={() => setShowAddField(true)}
+										size='small'
+										startIcon={<AddIcon />}
+										variant='text'
+									>
+										Add section manually
+									</Button>
+								)}
 							</Box>
-						),
+						</Box>
 					)}
 
-					<Box sx={{ mt: 2 }}>
-						{showAddField ? (
-							<Box sx={{ display: 'flex', gap: 1 }}>
-								<TextField
-									label='USC citation'
-									onChange={(
-										e: ChangeEvent<HTMLInputElement>,
-									) => setAddIdent(e.target.value)}
-									placeholder='/us/usc/t42/s1395'
-									size='small'
-									value={addIdent}
-								/>
-								<Button
-									disabled={
-										!addIdent.trim() ||
-										addMutation.isPending
-									}
-									onClick={() =>
-										addMutation.mutate({
-											usc_ident: addIdent,
-										})
-									}
-									variant='contained'
-								>
-									Add
-								</Button>
-								<Button
-									onClick={() => setShowAddField(false)}
-									variant='outlined'
-								>
-									Cancel
-								</Button>
-							</Box>
-						) : (
-							<Button
-								onClick={() => setShowAddField(true)}
-								size='small'
-								startIcon={<AddIcon />}
-								variant='text'
-							>
-								Add section manually
-							</Button>
-						)}
-					</Box>
-				</Paper>
-			)}
-
-			{interest &&
-				rawMatches.length === 0 &&
-				!isLoading && (
-					<Alert severity='info'>
-						No matching sections found. Try a more specific
-						interest description, or make sure ChromaDB has been
-						indexed.
-					</Alert>
-				)}
-		</Container>
+					{interest && rawMatches.length === 0 && !isLoading && (
+						<Alert severity='info'>
+							No matching sections found. Try a more specific
+							interest description, or make sure ChromaDB has been
+							indexed.
+						</Alert>
+					)}
+				</Box>
+			</PageContainer>
+		</>
 	);
 }

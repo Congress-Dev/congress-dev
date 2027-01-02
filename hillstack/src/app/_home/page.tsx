@@ -1,201 +1,191 @@
-'use client';
-
-import AddchartIcon from '@mui/icons-material/Addchart';
-import AutoAwesomeIcon from '@mui/icons-material/AutoAwesome';
-import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Paper from '@mui/material/Paper';
-import Typography from '@mui/material/Typography';
+import { Box, Button, Typography } from '@mui/material';
 import Link from 'next/link';
-import { useSession } from 'next-auth/react';
-import { Dashboard } from '~/app/_home/dashboard';
+import { RecentBills } from '~/app/_home/recentBills';
+import { RecentVotes } from '~/app/_home/recentVotes';
+import { HomeSearch } from '~/app/_home/search';
+import { SignedIn } from '~/app/_home/signedIn';
+import {
+	CodeShelf,
+	type LitTitle,
+	PageContainer,
+	SectionHeading,
+	TitleNumber,
+} from '~/components/ui';
+import { colors } from '~/theme/tokens';
+import { api } from '~/trpc/server';
+import { getUSCodeComparePath, titleCase } from '~/utils/uscode';
 
-export function HomePage() {
-	const { data: session, status } = useSession();
+const day = (date: Date | null | undefined) =>
+	date?.toLocaleDateString('en-US', {
+		month: 'long',
+		day: 'numeric',
+		year: 'numeric',
+		timeZone: 'UTC',
+	});
 
-	if (status === 'loading') {
-		return;
+export async function HomePage() {
+	const [{ pair, changes }, bills, votes] = await Promise.all([
+		api.uscode.compare({}),
+		api.home.recentBills(),
+		api.home.recentVotes(),
+	]);
+
+	// Changes of only notes don't change the law
+	const changed = changes.filter((change) => change.change !== 'notes');
+	const titles = new Map<number, { name: string; count: number }>();
+	for (const change of changed) {
+		const number = Number.parseInt(change.short_title, 10);
+		const title = titles.get(number) ?? {
+			name: change.long_title ?? '',
+			count: 0,
+		};
+		title.count += 1;
+		titles.set(number, title);
 	}
+	const releases = pair
+		? { from: pair.from.slug, to: pair.to.slug }
+		: undefined;
+	const lit = new Map<number, LitTitle>(
+		[...titles].map(([number, title]) => [
+			number,
+			{
+				count: title.count,
+				label: `Title ${number}, ${title.name}: ${title.count} sections changed`,
+				href: releases && getUSCodeComparePath(releases),
+			},
+		]),
+	);
+	const dates = pair && {
+		from: day(pair.from.effective_date),
+		to: day(pair.to.effective_date),
+	};
 
 	return (
 		<>
-			<Typography variant='h1'>
-				{session ? 'Welcome back!' : 'Welcome to Congress.dev'}
-			</Typography>
-			<Typography variant='subtitle2'>
-				Your Gateway to Understanding Federal Legislation.
-			</Typography>
-			<Typography sx={{ mt: 2 }}>
-				Welcome to Congress.dev, your trusted tool for exploring and
-				understanding federal legislation. In a world where legislative
-				processes can seem opaque and overwhelming, our platform
-				provides clarity by offering an intuitive and powerful way to
-				track, parse, and analyze federal bills and resolutions in real
-				time. Whether you're a policy analyst, developer, journalist, or
-				simply a curious citizen, we empower you with the tools to stay
-				informed and engaged with the lawmaking process.
-			</Typography>
-			<Box
-				sx={{
-					display: { xs: 'block', md: 'flex' },
-					mt: 2,
-					gap: 2,
-				}}
-			>
-				{session ? (
-					<Dashboard />
-				) : (
-					<>
-						<Paper
-							elevation={3}
-							sx={{
-								flexBasis: '20%',
-								alignSelf: 'flex-start',
-								mb: { xs: 1 },
-							}}
-						>
-							<Box sx={{ p: 2 }}>
-								<Typography variant='h2'>
-									Key Features
-								</Typography>
-								<ul style={{ padding: '14px 20px' }}>
-									<li>
-										<b>Search Bills & Laws</b>
-										<br />
-										Easily find and explore federal
-										legislation and its impact on the U.S.
-										Code.
-									</li>
+			<Box sx={{ bgcolor: colors.band, pt: 6 }}>
+				<PageContainer>
+					<Typography
+						sx={{
+							maxWidth: 860,
+							fontSize: 'clamp(2rem, 5.4vw, 3.5rem)',
+						}}
+						variant='h1'
+					>
+						{changed.length
+							? `${changed.length} ${changed.length === 1 ? 'section' : 'sections'} of federal law changed in the latest release`
+							: 'What Congress is doing to federal law'}
+					</Typography>
+					<Typography
+						sx={{
+							mt: 2,
+							mb: 3,
+							maxWidth: 680,
+							fontSize: '1.125rem',
+						}}
+					>
+						{dates?.from && dates.to
+							? `The US Code is 54 titles. The gold ones changed between the releases of ${dates.from} and ${dates.to}.`
+							: 'Follow bills and see what they would change in the US Code.'}
+					</Typography>
+					<HomeSearch />
+					<Box sx={{ pt: 4 }}>
+						<CodeShelf lit={lit} />
+					</Box>
+				</PageContainer>
+			</Box>
 
-									<li>
-										<b>Track Your Interest</b>
-										<br />
-										Follow specific bills, lawmakers, or
-										committees to stay informed.
-									</li>
+			<SignedIn />
 
-									<li>
-										<b>Understand the Proces</b>
-										<br />
-										Learn how laws are made and track their
-										progress through Congress.
-									</li>
-								</ul>
-							</Box>
-						</Paper>
+			<PageContainer sx={{ pt: 6 }}>
+				<SectionHeading
+					action={<Link href='/congress/bills'>All bills</Link>}
+					title='Bills that just moved'
+				/>
+				<RecentBills bills={bills} />
+			</PageContainer>
 
-						<Paper elevation={3} sx={{ flex: 1, p: 2 }}>
-							<Box>
-								<Typography variant='h2'>
-									Getting Started
-								</Typography>
-								<p>
-									At its core, the platform bridges the gap
-									between raw legislative data and actionable
-									insights. It collects and organizes
-									information from official government
-									sources, presenting it in an easily
-									digestible and searchable format. From bill
-									summaries to voting records, sponsor
-									details, and legislative histories, we
-									ensure you have the full context you need at
-									your fingertips. For developers, the robust
-									API enables seamless integration of
-									legislative data into projects, fostering
-									innovation and deeper analysis.
-								</p>
-								<p>
-									Transparency and accessibility are at the
-									heart of what we do. By demystifying federal
-									legislation and making it available to
-									everyone, we contribute to a more informed
-									and engaged public. Join us in exploring the
-									policies that shape our nation and discover
-									how this resource can keep you connected to
-									the legislative process.
-								</p>
-								<Box
-									sx={{
-										display: {
-											xs: 'block',
-											md: 'flex',
-										},
-										gap: 2,
-									}}
-								>
-									<Paper
-										sx={{
-											flexBasis: '33%',
-											p: 2,
-											mb: { xs: 1 },
-										}}
+			<PageContainer sx={{ py: 6 }}>
+				<Box
+					sx={{
+						display: 'grid',
+						gap: 6,
+						gridTemplateColumns: { xs: '1fr', md: '4fr 3fr' },
+					}}
+				>
+					<Box sx={{ minWidth: 0 }}>
+						<SectionHeading title='Latest votes' />
+						<RecentVotes votes={votes} />
+					</Box>
+					<Box sx={{ minWidth: 0 }}>
+						<SectionHeading title='What changed in the law' />
+						{[...titles].map(([number, title]) => (
+							<Box
+								key={number}
+								sx={{
+									display: 'flex',
+									gap: 2,
+									py: 2,
+									borderTop: `1px solid ${colors.line}`,
+								}}
+							>
+								<TitleNumber lit number={String(number)} />
+								<Box>
+									<Typography sx={{ fontWeight: 800 }}>
+										{titleCase(title.name)}
+									</Typography>
+									<Typography
+										color='textSecondary'
+										variant='body2'
 									>
-										<Box
-											sx={{
-												display: 'flex',
-												alignItems: 'center',
-												gap: 1,
-											}}
-										>
-											<AutoAwesomeIcon />
-											<Typography variant='h5'>
-												Explore Legislation
-											</Typography>
-										</Box>
-										<p>
-											Dive into the details of federal
-											bills and resolutions shaping the
-											nation's future.
-										</p>
-										<Link href='/congress/bills'>
-											<Button
-												size='small'
-												variant='contained'
-											>
-												Search Bills
-											</Button>
-										</Link>
-									</Paper>
-
-									<Paper
-										sx={{
-											flexBasis: '33%',
-											p: 2,
-											mb: { xs: 1 },
-										}}
-									>
-										<Box
-											sx={{
-												display: 'flex',
-												alignItems: 'center',
-												gap: 1,
-											}}
-										>
-											<AddchartIcon />
-											<Typography variant='h5'>
-												Customize Your Experience
-											</Typography>
-										</Box>
-
-										<p>
-											Track the legislation and lawmakers
-											that matter to you.
-										</p>
-										<Link href='#'>
-											<Button
-												color='primary'
-												size='small'
-												variant='contained'
-											>
-												Login
-											</Button>
-										</Link>
-									</Paper>
+										{title.count}{' '}
+										{title.count === 1
+											? 'section'
+											: 'sections'}{' '}
+										changed
+									</Typography>
 								</Box>
 							</Box>
-						</Paper>
-					</>
-				)}
+						))}
+						{releases && (
+							<Link href={getUSCodeComparePath(releases)}>
+								Compare the two releases
+							</Link>
+						)}
+					</Box>
+				</Box>
+			</PageContainer>
+
+			<Box sx={{ bgcolor: colors.gold, color: colors.ink, py: 4 }}>
+				<PageContainer>
+					<Box
+						sx={{
+							display: 'flex',
+							flexWrap: 'wrap',
+							justifyContent: 'space-between',
+							alignItems: 'center',
+							gap: 2.5,
+						}}
+					>
+						<Box>
+							<Typography variant='h2'>
+								Watch a section of the law
+							</Typography>
+							<Typography sx={{ mt: 0.5 }}>
+								Sign in, pick one such as 42 U.S.C. 1395ww, and
+								see every bill that would change it.
+							</Typography>
+						</Box>
+						<Button
+							color='secondary'
+							component={Link}
+							href='/user/tracking'
+							size='large'
+							variant='contained'
+						>
+							Start tracking
+						</Button>
+					</Box>
+				</PageContainer>
 			</Box>
 		</>
 	);

@@ -1,4 +1,6 @@
 import { createTheme } from '@mui/material/styles';
+import type {} from '@mui/x-data-grid/themeAugmentation';
+import { colors, fonts } from './tokens';
 
 declare module '@mui/material/styles' {
 	interface PaletteBrandColorOptions {
@@ -16,221 +18,165 @@ declare module '@mui/material/styles' {
 	}
 }
 
-const darkMode = createTheme({
+const heading = (size: string, lineHeight = 1.2) => ({
+	fontFamily: fonts.heading,
+	fontWeight: 700,
+	fontSize: size,
+	lineHeight,
+});
+
+export const theme = createTheme({
+	shape: { borderRadius: 2 },
 	typography: {
+		fontFamily: fonts.body,
 		fontSize: 14,
-		fontFamily: ['Nunito Sans', 'sans-serif'].join(','),
-		h1: {
-			fontSize: 28,
-			fontWeight: 'bold',
-			lineHeight: 1,
-		},
-		h2: {
-			fontSize: 21,
-			fontWeight: 'bold',
-			lineHeight: 1,
-		},
-		h3: {
-			fontSize: 19,
-			fontWeight: 'bold',
-			lineHeight: 1,
-		},
-		h4: {
-			fontSize: 17,
-			fontWeight: 'bold',
-			lineHeight: 1,
-		},
-		h5: {
-			fontSize: 15,
-			fontWeight: 'bold',
-			lineHeight: 1,
-		},
-		h6: {
-			fontSize: 13,
-			fontWeight: 'bold',
-			lineHeight: 1,
-		},
-		body1: {
-			fontSize: 14,
-		},
-		body2: {
-			fontSize: 14,
-		},
-		subtitle1: {
-			fontSize: 14,
-			fontWeight: 'normal',
-			display: 'inline-block',
-		},
+		h1: heading('clamp(1.75rem, 4vw, 2.75rem)', 1.15),
+		h2: heading('1.5rem'),
+		h3: heading('1.25rem', 1.3),
+		h4: heading('1.0625rem', 1.35),
+		h5: { fontSize: '0.9375rem', fontWeight: 700, lineHeight: 1.4 },
+		h6: { fontSize: '0.8125rem', fontWeight: 700, lineHeight: 1.4 },
+		body1: { fontSize: '1rem', lineHeight: 1.55 },
+		body2: { fontSize: '0.875rem', lineHeight: 1.5 },
+		subtitle1: { fontSize: '0.875rem', display: 'inline-block' },
 		subtitle2: {
-			fontSize: 14,
+			fontSize: '0.875rem',
+			fontWeight: 700,
+			color: colors.muted,
 			display: 'inline',
-			fontWeight: 'bold',
-			color: '#8f99a8',
 		},
-		button: {
-			fontSize: 14,
-		},
-		caption: {
-			fontSize: 12,
-			color: '#8f99a8',
-		},
+		button: { fontSize: '0.875rem', fontWeight: 700 },
+		caption: { fontSize: '0.8125rem', color: colors.muted },
 		overline: {
-			fontSize: 13,
-			fontWeight: 'bold',
-			color: '#8f99a8',
-			textTransform: 'initial',
-			lineHeight: 1,
+			fontSize: '0.8125rem',
+			fontWeight: 700,
+			color: colors.muted,
+			textTransform: 'none',
+			letterSpacing: 0,
+			lineHeight: 1.4,
 		},
 	},
 	palette: {
-		mode: 'dark',
-
+		mode: 'light',
 		primary: {
-			main: '#90CAF9',
-			light: '#E3F2FD',
-			dark: '#42A5F5',
-			contrastText: '#000000',
+			main: colors.blue,
+			dark: colors.blueDark,
+			light: '#73b3e7',
+			contrastText: colors.white,
 		},
-
-		secondary: {
-			main: '#dadadaff',
-			light: '#f3f3f3ff',
-			dark: '#c5c5c5ff',
-			contrastText: '#000000',
-		},
-
-		error: {
-			main: '#F44336',
-			light: '#E57373',
-			dark: '#D32F2F',
-			contrastText: '#FFFFFF',
-		},
-
-		warning: {
-			main: '#FFA726',
-			light: '#FFB74D',
-			dark: '#F57C00',
-			contrastText: '#000000',
-		},
-
-		info: {
-			main: '#8929f6ff',
-			light: '#8a4ff7ff',
-			dark: '#5c02d1ff',
-			contrastText: '#000000',
-		},
-
-		success: {
-			main: '#66BB6A',
-			light: '#81C784',
-			dark: '#388E3C',
-			contrastText: '#000000',
-		},
-
-		background: {
-			default: '#0f1214ff',
-			paper: '#0f1214ff',
-		},
-
+		secondary: { main: colors.navy, contrastText: colors.white },
+		error: { main: colors.failed, contrastText: colors.white },
+		warning: { main: colors.goldText, contrastText: colors.white },
+		success: { main: colors.passed, contrastText: colors.white },
+		info: { main: colors.law, contrastText: colors.white },
+		background: { default: colors.white, paper: colors.white },
+		text: { primary: colors.ink, secondary: colors.muted },
+		divider: colors.line,
 		brand: {
-			accentDark: '#131b22',
-			accent: '#253644',
-			accentLight: '#7591a8ff',
+			accentDark: colors.navy,
+			accent: colors.band,
+			accentLight: colors.line,
 		},
-
-		text: {
-			primary: '#FFFFFFDE', // rgba(255,255,255,0.87)
-			secondary: '#FFFFFF99', // rgba(255,255,255,0.60)
-			disabled: '#FFFFFF61', // rgba(255,255,255,0.38)
-		},
-
-		divider: '#FFFFFF1F', // rgba(255,255,255,0.12)
-
-		action: {
-			active: '#FFFFFFDE',
-			hover: '#FFFFFF14', // 0.08
-			selected: '#FFFFFF29', // 0.16
-			disabled: '#FFFFFF61',
-			disabledBackground: '#FFFFFF1F',
-			focus: '#FFFFFF1F',
-		},
-	},
-});
-
-export const theme = createTheme(darkMode, {
-	typography: {
-		fontFamily: [
-			'Nunito Sans', // Your custom font
-			'sans-serif', // Fallback font
-		].join(','),
 	},
 	components: {
+		MuiCssBaseline: {
+			styleOverrides: {
+				a: { color: colors.blue, textDecoration: 'underline' },
+				'a:hover': { color: colors.blueDark },
+				':focus-visible': {
+					outline: `3px solid ${colors.blue}`,
+					outlineOffset: 2,
+				},
+			},
+		},
+		// Buttons, tabs and menu items are not underlined, links or not
+		MuiButtonBase: {
+			styleOverrides: {
+				root: {
+					textDecoration: 'none',
+					'&:hover': { textDecoration: 'none' },
+				},
+			},
+		},
+		MuiButton: {
+			defaultProps: { disableElevation: true },
+			styleOverrides: {
+				root: { textTransform: 'none' },
+				contained: {
+					'&.MuiButton-colorPrimary:hover': { color: colors.white },
+				},
+			},
+		},
+		MuiPaper: {
+			defaultProps: { elevation: 0 },
+			styleOverrides: {
+				root: {
+					backgroundImage: 'none',
+					border: `1px solid ${colors.line}`,
+				},
+			},
+		},
+		// Things that float keep a shadow so they read as above the page
+		MuiPopover: {
+			styleOverrides: {
+				paper: { boxShadow: '0 4px 16px rgb(0 0 0 / 0.16)' },
+			},
+		},
 		MuiAppBar: {
 			styleOverrides: {
-				root: {
-					borderWidth: '0px',
-					borderBottomWidth: '1px',
-					backgroundColor: `${darkMode.palette.brand.accentDark} !important`,
-					backgroundImage: 'none',
-				},
+				root: { border: 0, backgroundColor: colors.navy },
 			},
 		},
-		MuiToolbar: {
+		MuiDrawer: { styleOverrides: { paper: { border: 0 } } },
+		MuiTabs: {
 			styleOverrides: {
-				root: {
-					backgroundColor: darkMode.palette.brand.accentDark,
-				},
-				regular: {
-					minHeight: '50px !important',
-				},
-				dense: {
-					padding: '0px 10px',
-					borderBottomColor: darkMode.palette.divider,
-					borderBottomWidth: '1px',
-					borderBottomStyle: 'solid',
-				},
-			},
-		},
-		MuiAvatar: {
-			styleOverrides: {
-				circular: {
-					width: '30px',
-					height: '30px',
-				},
+				indicator: { height: 3, backgroundColor: colors.gold },
 			},
 		},
 		MuiTab: {
 			styleOverrides: {
 				root: {
 					textTransform: 'none',
-					minHeight: '40px',
-					padding: '12px 24px',
+					fontWeight: 600,
+					minHeight: 48,
+					minWidth: 0,
+					'&.Mui-selected': { color: colors.ink, fontWeight: 800 },
 				},
 			},
 		},
-		MuiPaper: {
+		MuiChip: {
+			styleOverrides: { root: { borderRadius: 2, fontWeight: 700 } },
+		},
+		MuiToggleButton: {
 			styleOverrides: {
-				root: {
-					borderWidth: '1px',
-					borderColor: darkMode.palette.divider,
-					borderStyle: 'solid',
+				root: { textTransform: 'none', fontWeight: 700 },
+			},
+		},
+		MuiDataGrid: {
+			styleOverrides: {
+				root: { borderColor: colors.line },
+				columnHeader: { backgroundColor: colors.surface },
+				columnHeaderTitle: { fontWeight: 700, color: colors.muted },
+			},
+		},
+		MuiTableCell: {
+			styleOverrides: {
+				root: { borderColor: colors.line },
+				head: {
+					fontWeight: 700,
+					color: colors.muted,
+					backgroundColor: colors.surface,
 				},
 			},
 		},
-		MuiDrawer: {
+		MuiOutlinedInput: {
 			styleOverrides: {
-				paper: {
-					backgroundColor: `${darkMode.palette.brand.accentDark} !important`,
-					backgroundImage: 'none',
-				},
+				root: { backgroundColor: colors.white },
+				notchedOutline: { borderColor: colors.lineStrong },
 			},
 		},
-		MuiButton: {
-			styleOverrides: {
-				root: {
-					textTransform: 'none',
-				},
-			},
+		MuiAvatar: {
+			styleOverrides: { circular: { width: 30, height: 30 } },
 		},
 	},
 });

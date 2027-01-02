@@ -2,6 +2,7 @@ import { Alert, Box, Link as MuiLink, Typography } from '@mui/material';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { PageBand, PageContainer } from '~/components/ui';
 import { ChangeList, CompareForm, USCodeDiff } from '~/components/uscode';
 import { api } from '~/trpc/server';
 import {
@@ -44,17 +45,20 @@ async function ReleaseComparison(input: Releases) {
 	const slugs = { from: pair.from.slug, to: pair.to.slug };
 	return (
 		<>
-			<Typography component='h1' variant='h6'>
-				Compare releases of the US Code
-			</Typography>
-			<CompareForm releases={releases} {...slugs} />
-			{changes.length > 0 ? (
-				<ChangeList changes={changes} {...slugs} />
-			) : (
-				<Alert severity='info'>
-					These releases have the same text.
-				</Alert>
-			)}
+			<PageBand
+				eyebrow={<Link href='/congress/uscode'>US Code</Link>}
+				title='Compare releases'
+			/>
+			<PageContainer sx={{ py: 3 }}>
+				<CompareForm releases={releases} {...slugs} />
+				{changes.length > 0 ? (
+					<ChangeList changes={changes} {...slugs} />
+				) : (
+					<Alert severity='info'>
+						These releases have the same text.
+					</Alert>
+				)}
+			</PageContainer>
 		</>
 	);
 }
@@ -74,12 +78,11 @@ async function SectionComparison({
 	const isChanged = section?.content.some((row) => row.type !== 'same');
 	const hasChangedNotes = section?.notes.some((row) => row.type !== 'same');
 	return (
-		<>
+		<PageContainer sx={{ py: 3 }}>
 			<Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 1 }}>
 				<MuiLink
 					component={Link}
 					href={getUSCodeComparePath(slugs)}
-					underline='hover'
 					variant='body2'
 				>
 					All changes
@@ -92,14 +95,13 @@ async function SectionComparison({
 							section.usc_ident,
 							occurrence,
 						)}
-						underline='hover'
 						variant='body2'
 					>
 						Full section with notes
 					</MuiLink>
 				)}
 			</Box>
-			<Typography component='h1' variant='h6'>
+			<Typography component='h1' sx={{ mb: 2 }} variant='h2'>
 				{section
 					? formatUSCodeHeading(section)
 					: ident.replace('/us/usc/', '')}
@@ -148,7 +150,7 @@ async function SectionComparison({
 					)}
 				</>
 			)}
-		</>
+		</PageContainer>
 	);
 }
 

@@ -34,6 +34,7 @@ export const committeeRouter = createTRPCRouter({
 					title: true,
 					number: true,
 					chamber: true,
+					legislation_type: true,
 					congress: {
 						select: {
 							session_number: true,
@@ -93,8 +94,15 @@ export const committeeRouter = createTRPCRouter({
 			}),
 		)
 		.query(async ({ input, ctx }) => {
-			const { query, congress, chamber, committeeType, hasLegislation, page, pageSize } =
-				input;
+			const {
+				query,
+				congress,
+				chamber,
+				committeeType,
+				hasLegislation,
+				page,
+				pageSize,
+			} = input;
 
 			const where = {
 				parent_id: null,
@@ -129,9 +137,10 @@ export const committeeRouter = createTRPCRouter({
 					congress_id: true,
 					thomas_id: true,
 					chamber: true,
+					congress: { select: { session_number: true } },
 				},
 				where,
-				orderBy: { name: 'asc' },
+				orderBy: [{ name: 'asc' }, { congress_id: 'desc' }],
 				skip: (page - 1) * pageSize,
 				take: pageSize,
 			});
