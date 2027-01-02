@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import os
 from typing import List
 import chromadb
@@ -15,6 +17,8 @@ from congress_db.models import (
     USCSection,
 )
 from congress_db.releases import latest_release_query
+from congress_parser import uscode_vectors
+from congress_parser.prompt_runners.llm import TaskUnavailable
 
 chroma_host = (
     os.environ.get(
@@ -95,7 +99,8 @@ async def read_usc_section(citation: str) -> List[USCContent]:
     return await database.fetch_all(query)
 
 
-async def search_chroma(query: str, num: int) -> List[dict]:
+async def search_chroma(query: str, num: int) -> List[str]:
+    """The search from before the vectors in Postgres, until those are complete"""
     CHROMADB = await chromadb.AsyncHttpClient(
         host=chroma_host,
         port=8000,
@@ -109,7 +114,23 @@ async def search_chroma(query: str, num: int) -> List[dict]:
     response = await collection.query(
         query_texts=[query], n_results=num, include=[IncludeEnum.metadatas]
     )
-    usc_contents = await get_usc_content_by_citations(response["ids"][0])
+    return response["ids"][0]
+
+
+async def search_uscode(query: str, num: int) -> List[dict]:
+    """The sections that are about a text, the closest first"""
+    try:
+        # In a thread, other requests don't wait for the model
+        idents = await asyncio.to_thread(uscode_vectors.search, query, num)
+    except TaskUnavailable:
+        idents = await search_chroma(query, num)
+    except Exception as error:
+        # Only the kind of error, messages can hold parts of the request
+        logging.error(f"Could not search the vectors: {type(error).__name__}")
+        idents = await search_chroma(query, num)
+    if not idents:
+        return []
+    usc_contents = await get_usc_content_by_citations(idents)
     short_titles = [x.usc_ident.split("/")[3].split("t")[-1] for x in usc_contents]
     usc_chapters = await get_usc_chapter_by_short_titles(short_titles)
     chapters_by_id = {f"t{x.short_title.strip()}": x for x in usc_chapters}
@@ -129,4 +150,4 @@ async def search_chroma(query: str, num: int) -> List[dict]:
         result["usc_link"] = f"{short_title[1:]}/{content.number}"
         result["usc_ident"] = ident
         results_by_id[ident] = result
-    return [results_by_id[ident] for ident in response["ids"][0] if ident in results_by_id]
+    return [results_by_id[ident] for ident in idents if ident in results_by_id]

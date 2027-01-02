@@ -48,17 +48,46 @@ model llm_provider {
 }
 
 model llm_model {
-  llm_model_id  Int        @id @default(autoincrement())
-  provider      String     @db.VarChar
-  name          String     @db.VarChar
-  enabled       Boolean    @default(true)
-  input_price   Float?
-  output_price  Float?
-  created_at    DateTime?  @default(now()) @db.Timestamptz(6)
-  task          llm_task[] @relation("task_model")
-  fallback_task llm_task[] @relation("task_fallback")
+  llm_model_id        Int                  @id @default(autoincrement())
+  provider            String               @db.VarChar
+  name                String               @db.VarChar
+  enabled             Boolean              @default(true)
+  kind                String               @default("text") @db.VarChar
+  context             Int?
+  document_prefix     String?              @db.VarChar
+  query_prefix        String?              @db.VarChar
+  input_price         Float?
+  output_price        Float?
+  created_at          DateTime?            @default(now()) @db.Timestamptz(6)
+  task                llm_task[]           @relation("task_model")
+  fallback_task       llm_task[]           @relation("task_fallback")
+  usc_embedding       usc_embedding[]
+  usc_embedding_index usc_embedding_index?
 
   @@unique([provider, name], map: "uq_llm_model_provider_name")
+  @@schema("prompts")
+}
+
+model usc_embedding_index {
+  llm_model_id  Int       @id
+  sections      Int       @default(0)
+  sections_done Int       @default(0)
+  updated_at    DateTime? @default(now()) @db.Timestamptz(6)
+  completed_at  DateTime? @db.Timestamptz(6)
+  model         llm_model @relation(fields: [llm_model_id], references: [llm_model_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@schema("prompts")
+}
+
+model usc_embedding {
+  llm_model_id Int
+  usc_ident    String                @db.VarChar
+  part         Int
+  text_hash    String                @db.VarChar
+  vector       Unsupported("vector")
+  model        llm_model             @relation(fields: [llm_model_id], references: [llm_model_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([llm_model_id, usc_ident, part])
   @@schema("prompts")
 }
 
@@ -181,6 +210,7 @@ model legislation {
   version_id                          Int?
   policy_areas                        String[]                              @db.VarChar
   legislative_subjects                String[]                              @db.VarChar
+  status_updated_at                   DateTime?                             @db.Timestamp(6)
   congress                            congress?                             @relation(fields: [congress_id], references: [congress_id], onDelete: Cascade, onUpdate: NoAction)
   version                             version?                              @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
   legislation_action                  legislation_action[]
@@ -193,6 +223,10 @@ model legislation {
   user_legislation                    user_legislation[]
   crec_bill_reference                 crec_bill_reference[]
   legislation_amendment               legislation_amendment[]
+  legislation_title                   legislation_title[]
+  legislation_crs_summary             legislation_crs_summary[]
+  legislation_related_bill            legislation_related_bill[]            @relation("related_bill_of")
+  related_to                          legislation_related_bill[]            @relation("related_bill")
 
   @@unique([chamber, number, legislation_type, congress_id], map: "unq_bill")
   @@index([chamber], map: "ix_legislation_chamber")
@@ -280,6 +314,9 @@ model legislation_content {
   legislation_content_summary legislation_content_summary[]
   legislation_content_tag     legislation_content_tag[]
   usc_content_diff            usc_content_diff[]
+  section_match               legislation_section_match?    @relation("section_match")
+  section_match_next          legislation_section_match[]   @relation("section_match_previous")
+  section_match_later         legislation_section_match[]   @relation("section_match_first")
 
   @@index([legislation_version_id], map: "ix_legislation_content_legislation_version_id")
   @@schema("public")
@@ -332,30 +369,99 @@ model legislation_sponsorship {
 }
 
 model legislation_version {
-  legislation_version_id   Int                        @id @default(autoincrement())
+  legislation_version_id   Int                         @id @default(autoincrement())
   legislation_version      legislationversionenum?
-  effective_date           DateTime?                  @db.Date
+  effective_date           DateTime?                   @db.Date
   legislation_id           Int?
   version_id               Int?
-  created_at               DateTime?                  @default(now()) @db.Timestamp(6)
-  completed_at             DateTime?                  @db.Timestamp(6)
+  created_at               DateTime?                   @default(now()) @db.Timestamp(6)
+  completed_at             DateTime?                   @db.Timestamp(6)
   parser_version           Int?
-  parsed_at                DateTime?                  @db.Timestamp(6)
-  parse_error              String?                    @db.VarChar
+  parsed_at                DateTime?                   @db.Timestamp(6)
+  parse_error              String?                     @db.VarChar
+  matcher_version          Int?
   appropriation            appropriation[]
   prompt_batch             prompt_batch[]
   legislation_action_parse legislation_action_parse[]
   legislation_content      legislation_content[]
-  legislation              legislation?               @relation(fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
-  version                  version?                   @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
+  legislation              legislation?                @relation(fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
+  version                  version?                    @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
   legislation_version_tag  legislation_version_tag[]
   user_llm_query           user_llm_query[]
   legislation_amendment    legislation_amendment[]
+  section_match            legislation_section_match[] @relation("section_match_version")
+  section_match_first      legislation_section_match[] @relation("section_match_first_version")
 
   @@index([legislation_id], map: "ix_legislation_version_legislation_id")
   @@index([legislation_version], map: "ix_legislation_version_legislation_version")
   @@index([version_id], map: "ix_legislation_version_version_id")
   @@index([legislation_version, legislation_id], map: "legis_version")
+  @@schema("public")
+}
+
+model legislation_title {
+  legislation_title_id Int         @id @default(autoincrement())
+  legislation_id       Int
+  title                String      @db.VarChar
+  title_type           String?     @db.VarChar
+  chamber              String?     @db.VarChar
+  version_code         String?     @db.VarChar
+  legislation          legislation @relation(fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([legislation_id], map: "ix_legislation_title_legislation_id")
+  @@schema("public")
+}
+
+model legislation_crs_summary {
+  legislation_crs_summary_id Int         @id @default(autoincrement())
+  legislation_id             Int
+  version_code               String?     @db.VarChar
+  action_date                DateTime?   @db.Date
+  action_description         String?     @db.VarChar
+  text                       String      @db.VarChar
+  legislation                legislation @relation(fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([legislation_id], map: "ix_legislation_crs_summary_legislation_id")
+  @@schema("public")
+}
+
+model legislation_related_bill {
+  legislation_related_bill_id Int          @id @default(autoincrement())
+  legislation_id              Int
+  congress                    Int
+  bill_type                   String       @db.VarChar
+  bill_number                 Int
+  title                       String?      @db.VarChar
+  related_legislation_id      Int?
+  relationships               Json
+  legislation                 legislation  @relation("related_bill_of", fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
+  related_legislation         legislation? @relation("related_bill", fields: [related_legislation_id], references: [legislation_id], onUpdate: NoAction)
+
+  @@unique([legislation_id, congress, bill_type, bill_number], map: "unq_legislation_related_bill")
+  @@index([related_legislation_id], map: "ix_legislation_related_bill_related_legislation_id")
+  @@schema("public")
+}
+
+model legislation_section_match {
+  legislation_content_id Int                  @id
+  legislation_version_id Int
+  previous_content_id    Int?
+  method                 String?              @db.VarChar
+  similarity             Float?
+  first_content_id       Int
+  first_version_id       Int
+  carried_over           Float?
+  word_count             Int
+  legislation_content    legislation_content  @relation("section_match", fields: [legislation_content_id], references: [legislation_content_id], onDelete: Cascade, onUpdate: NoAction)
+  previous_content       legislation_content? @relation("section_match_previous", fields: [previous_content_id], references: [legislation_content_id], onDelete: Cascade, onUpdate: NoAction)
+  first_content          legislation_content  @relation("section_match_first", fields: [first_content_id], references: [legislation_content_id], onDelete: Cascade, onUpdate: NoAction)
+  legislation_version    legislation_version  @relation("section_match_version", fields: [legislation_version_id], references: [legislation_version_id], onDelete: Cascade, onUpdate: NoAction)
+  first_version          legislation_version  @relation("section_match_first_version", fields: [first_version_id], references: [legislation_version_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([legislation_version_id], map: "ix_legislation_section_match_legislation_version_id")
+  @@index([previous_content_id], map: "ix_legislation_section_match_previous_content_id")
+  @@index([first_content_id], map: "ix_legislation_section_match_first_content_id")
+  @@index([first_version_id], map: "ix_legislation_section_match_first_version_id")
   @@schema("public")
 }
 
@@ -576,7 +682,7 @@ model usc_note {
   note_type      String       @db.VarChar
   heading        String?      @db.VarChar
   content_str    String?      @db.VarChar
-  links             Json?
+  links          Json?
   usc_chapter    usc_chapter  @relation(fields: [usc_chapter_id], references: [usc_chapter_id], onDelete: Cascade, onUpdate: NoAction)
   usc_section    usc_section? @relation(fields: [usc_section_id], references: [usc_section_id], onDelete: Cascade, onUpdate: NoAction)
   version        version?     @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)

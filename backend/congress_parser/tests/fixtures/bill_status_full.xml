@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8" standalone="no"?>
+<billStatus>
+  <version>3.0.0</version>
+  <bill>
+    <number>5</number>
+    <updateDate>2025-03-01T12:00:00Z</updateDate>
+    <type>S</type>
+    <congress>119</congress>
+    <committees>
+      <item>
+        <systemCode>ssju00</systemCode>
+        <name>Judiciary Committee</name>
+        <chamber>Senate</chamber>
+        <type>Standing</type>
+        <activities>
+          <item><name>Reported By</name><date>2025-02-10T15:00:00Z</date></item>
+          <item><name>Referred To</name><date>2025-01-06T22:05:00Z</date></item>
+        </activities>
+        <subcommittees>
+          <item>
+            <systemCode>ssju04</systemCode>
+            <name>Border Security Subcommittee</name>
+            <activities>
+              <item><name>Referred To</name><date>2025-01-08T14:00:00Z</date></item>
+              <item><name>Discharged From</name><date>2025-02-01T14:00:00Z</date></item>
+            </activities>
+          </item>
+        </subcommittees>
+      </item>
+    </committees>
+    <relatedBills>
+      <item>
+        <title>Example Act</title>
+        <congress>119</congress>
+        <number>29</number>
+        <type>HR</type>
+        <relationshipDetails>
+          <item><type>Identical bill</type><identifiedBy>CRS</identifiedBy></item>
+          <item><type>Related bill</type><identifiedBy>House</identifiedBy></item>
+        </relationshipDetails>
+      </item>
+      <item>
+        <title>Older Example Act</title>
+        <congress>118</congress>
+        <number>7511</number>
+        <type>HR</type>
+        <relationshipDetails>
+          <item><type>Related bill</type><identifiedBy>CRS</identifiedBy></item>
+        </relationshipDetails>
+      </item>
+    </relatedBills>
+    <actions>
+      <item>
+        <actionDate>2025-01-06</actionDate>
+        <text>Introduced in Senate</text>
+        <type>IntroReferral</type>
+        <actionCode>10000</actionCode>
+        <sourceSystem><code>9</code><name>Library of Congress</name></sourceSystem>
+      </item>
+    </actions>
+    <amendments>
+      <amendment>
+        <number>8</number>
+        <type>SAMDT</type>
+        <actions>
+          <actions>
+            <item>
+              <actionDate>2025-01-15</actionDate>
+              <text>Amendment SA 8 proposed by Senator Example.</text>
+              <type>Floor</type>
+            </item>
+          </actions>
+        </actions>
+      </amendment>
+    </amendments>
+    <policyArea><name>Immigration</name></policyArea>
+    <subjects>
+      <legislativeSubjects>
+        <item><name>Detention of persons</name></item>
+        <item><name>Border security</name></item>
+      </legislativeSubjects>
+      <policyArea><name>Immigration</name></policyArea>
+    </subjects>
+    <summaries>
+      <summary>
+        <versionCode>00</versionCode>
+        <actionDate>2025-01-06</actionDate>
+        <actionDesc>Introduced in Senate</actionDesc>
+        <updateDate>2025-01-20T10:00:00Z</updateDate>
+        <text><![CDATA[<p><b>Example Act</b></p><p>This bill does a thing.</p>]]></text>
+      </summary>
+    </summaries>
+    <titles>
+      <item><titleType>Display Title</titleType><title>Example Act</title></item>
+      <item>
+        <titleType>Short Title(s) as Passed Senate</titleType>
+        <title>Example Act</title>
+        <chamberCode>S</chamberCode>
+        <chamberName>Senate</chamberName>
+        <billTextVersionName>Engrossed in Senate</billTextVersionName>
+        <billTextVersionCode>ES</billTextVersionCode>
+      </item>
+    </titles>
+  </bill>
+</billStatus>

@@ -5,3 +5,4 @@ usc
 bills/
 notebooks/
 **/__pycache__
+embedding_benchmark/
