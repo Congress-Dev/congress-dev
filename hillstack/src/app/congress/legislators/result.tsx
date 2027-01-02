@@ -126,8 +126,14 @@ export function LegislatorSearchResult({
 							label='bills introduced'
 							value={counts.sponsored}
 						/>
-						<Count label='cosponsored' value={counts.cosponsored} />
-						{/* Not shown at none: the actions of some bills are missing */}
+						{/* Neither is shown at none: cosponsors and the actions of
+						    some bills are missing from the data */}
+						{counts.cosponsored > 0 && (
+							<Count
+								label='cosponsored'
+								value={counts.cosponsored}
+							/>
+						)}
 						{counts.law > 0 && (
 							<Count label='became law' value={counts.law} />
 						)}
