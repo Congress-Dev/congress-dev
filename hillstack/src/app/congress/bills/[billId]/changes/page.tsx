@@ -13,10 +13,8 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import type { DiffTreeNode as TreeNode } from '~/server/api/helpers/bill';
 import { api } from '~/trpc/server';
+import { formatUSCodeHeading, formatUSCodeText } from '~/utils/uscode';
 import { TitleOverview } from './overview';
-
-const cleanStr = (input: string | null) =>
-	input?.replace(/<usccite\b[^>]*>(.*?)<\/usccite>/gs, '$1');
 
 interface NodeProps {
 	node: TreeNode;
@@ -40,21 +38,21 @@ const ContentDisplay = (content: Diff) => {
 					sx={{ mr: 0.5, fontFamily: 'monospace', fontSize: '12px' }}
 					variant={'subtitle2'}
 				>
-					{content.section_display}
+					{formatUSCodeText(content.section_display)}
 				</Typography>
 				<Typography
 					sx={{ flex: 1, fontFamily: 'monospace', fontSize: '12px' }}
 				>
 					{content.heading && content.heading?.trim() !== ''
-						? content.heading
-						: cleanStr(content.content_str)}
+						? formatUSCodeText(content.heading)
+						: formatUSCodeText(content.content_str)}
 				</Typography>
 			</Box>
 			{content.heading && content.heading?.trim() !== '' ? (
 				<Typography
 					sx={{ ml: 3, fontFamily: 'monospace', fontSize: '12px' }}
 				>
-					{cleanStr(content.content_str)}
+					{formatUSCodeText(content.content_str)}
 				</Typography>
 			) : null}
 		</Box>
@@ -195,7 +193,7 @@ export default async function BillChangesPage({
 
 	return (
 		<>
-			<TitleOverview open={!picked} titles={titles} />
+			<TitleOverview titles={titles} />
 			<Box
 				sx={{
 					display: 'flex',
@@ -230,7 +228,9 @@ export default async function BillChangesPage({
 									selected={x === section}
 								>
 									<ListItemText
-										primary={`${x.usc_section.section_display ?? ''} ${x.usc_section.heading ?? ''}`}
+										primary={formatUSCodeHeading(
+											x.usc_section,
+										)}
 									/>
 								</ListItemButton>
 							))}
