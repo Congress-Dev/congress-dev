@@ -48,21 +48,23 @@ model llm_provider {
 }
 
 model llm_model {
-  llm_model_id        Int                  @id @default(autoincrement())
-  provider            String               @db.VarChar
-  name                String               @db.VarChar
-  enabled             Boolean              @default(true)
-  kind                String               @default("text") @db.VarChar
-  context             Int?
-  document_prefix     String?              @db.VarChar
-  query_prefix        String?              @db.VarChar
-  input_price         Float?
-  output_price        Float?
-  created_at          DateTime?            @default(now()) @db.Timestamptz(6)
-  task                llm_task[]           @relation("task_model")
-  fallback_task       llm_task[]           @relation("task_fallback")
-  usc_embedding       usc_embedding[]
-  usc_embedding_index usc_embedding_index?
+  llm_model_id                Int                           @id @default(autoincrement())
+  provider                    String                        @db.VarChar
+  name                        String                        @db.VarChar
+  enabled                     Boolean                       @default(true)
+  kind                        String                        @default("text") @db.VarChar
+  context                     Int?
+  document_prefix             String?                       @db.VarChar
+  query_prefix                String?                       @db.VarChar
+  input_price                 Float?
+  output_price                Float?
+  created_at                  DateTime?                     @default(now()) @db.Timestamptz(6)
+  task                        llm_task[]                    @relation("task_model")
+  fallback_task               llm_task[]                    @relation("task_fallback")
+  usc_embedding               usc_embedding[]
+  legislation_embedding       legislation_embedding[]
+  legislation_embedding_state legislation_embedding_state[]
+  usc_embedding_index         usc_embedding_index?
 
   @@unique([provider, name], map: "uq_llm_model_provider_name")
   @@schema("prompts")
@@ -76,6 +78,31 @@ model usc_embedding_index {
   completed_at  DateTime? @db.Timestamptz(6)
   model         llm_model @relation(fields: [llm_model_id], references: [llm_model_id], onDelete: Cascade, onUpdate: NoAction)
 
+  @@schema("prompts")
+}
+
+model legislation_embedding_state {
+  legislation_version_id Int
+  llm_model_id           Int
+  settings_hash          String              @db.VarChar
+  parsed_at              DateTime?           @db.Timestamp(6)
+  legislation_version    legislation_version @relation(fields: [legislation_version_id], references: [legislation_version_id], onDelete: Cascade, onUpdate: NoAction)
+  model                  llm_model           @relation(fields: [llm_model_id], references: [llm_model_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([legislation_version_id, llm_model_id])
+  @@schema("prompts")
+}
+
+model legislation_embedding {
+  legislation_content_id Int
+  llm_model_id           Int
+  part                   Int
+  text_hash              String                @db.VarChar
+  vector                 Unsupported("vector")
+  legislation_content    legislation_content   @relation(fields: [legislation_content_id], references: [legislation_content_id], onDelete: Cascade, onUpdate: NoAction)
+  model                  llm_model             @relation(fields: [llm_model_id], references: [llm_model_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([legislation_content_id, llm_model_id, part])
   @@schema("prompts")
 }
 
@@ -313,6 +340,7 @@ model legislation_content {
   other_legislation_content   legislation_content[]         @relation("legislation_contentTolegislation_content")
   legislation_content_summary legislation_content_summary[]
   legislation_content_tag     legislation_content_tag[]
+  legislation_embedding       legislation_embedding[]
   usc_content_diff            usc_content_diff[]
   section_match               legislation_section_match?    @relation("section_match")
   section_match_next          legislation_section_match[]   @relation("section_match_previous")
@@ -369,28 +397,29 @@ model legislation_sponsorship {
 }
 
 model legislation_version {
-  legislation_version_id   Int                         @id @default(autoincrement())
+  legislation_version_id   Int                           @id @default(autoincrement())
   legislation_version      legislationversionenum?
-  effective_date           DateTime?                   @db.Date
+  effective_date           DateTime?                     @db.Date
   legislation_id           Int?
   version_id               Int?
-  created_at               DateTime?                   @default(now()) @db.Timestamp(6)
-  completed_at             DateTime?                   @db.Timestamp(6)
+  created_at               DateTime?                     @default(now()) @db.Timestamp(6)
+  completed_at             DateTime?                     @db.Timestamp(6)
   parser_version           Int?
-  parsed_at                DateTime?                   @db.Timestamp(6)
-  parse_error              String?                     @db.VarChar
+  parsed_at                DateTime?                     @db.Timestamp(6)
+  parse_error              String?                       @db.VarChar
   matcher_version          Int?
   appropriation            appropriation[]
   prompt_batch             prompt_batch[]
   legislation_action_parse legislation_action_parse[]
   legislation_content      legislation_content[]
-  legislation              legislation?                @relation(fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
-  version                  version?                    @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
+  legislation              legislation?                  @relation(fields: [legislation_id], references: [legislation_id], onDelete: Cascade, onUpdate: NoAction)
+  version                  version?                      @relation(fields: [version_id], references: [version_id], onDelete: Cascade, onUpdate: NoAction)
   legislation_version_tag  legislation_version_tag[]
   user_llm_query           user_llm_query[]
   legislation_amendment    legislation_amendment[]
-  section_match            legislation_section_match[] @relation("section_match_version")
-  section_match_first      legislation_section_match[] @relation("section_match_first_version")
+  embedding_state          legislation_embedding_state[]
+  section_match            legislation_section_match[]   @relation("section_match_version")
+  section_match_first      legislation_section_match[]   @relation("section_match_first_version")
 
   @@index([legislation_id], map: "ix_legislation_version_legislation_id")
   @@index([legislation_version], map: "ix_legislation_version_legislation_version")

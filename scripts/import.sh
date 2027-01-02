@@ -53,6 +53,7 @@ main() {
     exec 9>&-
     exec 8> "$HOME/congress-prompts.lock"
     flock -n 8 || return
+    run bill_embeddings
     run embeddings
     run prompts
 }

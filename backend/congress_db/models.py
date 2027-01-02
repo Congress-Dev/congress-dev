@@ -770,6 +770,57 @@ class LegislationContent(Base):
         return {k: v for (k, v) in boi.items() if v is not None and v != {}}
 
 
+class LegislationEmbeddingState(PromptsBase):
+    """
+    That a model has done the sections of a bill version. Without this, the sections are
+    embedded in the next run.
+    """
+
+    __tablename__ = "legislation_embedding_state"
+    __table_args__ = {"schema": "prompts"}
+    legislation_version_id = Column(
+        Integer,
+        ForeignKey(LegislationVersion.legislation_version_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    llm_model_id = Column(
+        Integer,
+        ForeignKey(LLMModel.llm_model_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    # The settings of the model that the vectors were made with, and when the amendments
+    # had been parsed, because the names of what the bill amends are in the text
+    settings_hash = Column(String, nullable=False)
+    parsed_at = Column(DateTime, nullable=True)
+
+
+class LegislationEmbedding(PromptsBase):
+    """
+    The vector of a part of a section of a bill, of the version that the site shows
+    """
+
+    __tablename__ = "legislation_embedding"
+    __table_args__ = {"schema": "prompts"}
+    legislation_content_id = Column(
+        Integer,
+        ForeignKey(LegislationContent.legislation_content_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    llm_model_id = Column(
+        Integer,
+        ForeignKey(LLMModel.llm_model_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    part = Column(Integer, primary_key=True, autoincrement=False)
+    # Of the whole section and the settings of the model. It's done again when it changes
+    text_hash = Column(String, nullable=False)
+    vector = Column(Vector, nullable=False)  # Has a length of 1
+
+
 class LegislationSectionMatch(Base):
     """
     Where a section of a bill comes from in the earlier versions of the bill. Only bills

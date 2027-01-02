@@ -1,8 +1,39 @@
+import { TRPCError } from '@trpc/server';
 import { Prisma, type PrismaClient } from 'generated/prisma/client';
 import { legislationchamber } from 'generated/prisma/enums';
 import { z } from 'zod';
 import { buildDiffTree } from '~/server/api/helpers/bill';
 import { createTRPCRouter, publicProcedure } from '~/server/api/trpc';
+import { MAX_TEXT_QUERY } from '~/utils/billText';
+
+const FASTAPI_URL = process.env.FASTAPI_URL ?? 'http://localhost:8080';
+
+/** Where words were found in a text, as [start, end] */
+const ranges = z.array(z.tuple([z.number(), z.number()]));
+
+const textSearchResult = z.object({
+	synonyms: z.array(z.string()),
+	clauses: z.array(
+		z.object({
+			legislation_content_id: z.number(),
+			heading_ranges: ranges,
+			content_ranges: ranges,
+		}),
+	),
+	code: z.array(
+		z.object({
+			legislation_content_id: z.number(),
+			usc_section_id: z.number(),
+			usc_ident: z.string().nullable(),
+			title: z.string().nullable(),
+			number: z.string().nullable(),
+			heading: z.string().nullable(),
+			excerpt: z.string(),
+			excerpt_ranges: ranges,
+		}),
+	),
+	related: z.array(z.number()),
+});
 
 /** The version of the bill whose changes are shown */
 async function getDiffVersionId(db: PrismaClient, legislation_id: number) {
@@ -150,6 +181,7 @@ export const billRouter = createTRPCRouter({
 				latestVersion,
 			};
 		}),
+	/** The text of the newest version, or of the given one */
 	text: publicProcedure
 		.input(
 			z.object({
@@ -157,65 +189,54 @@ export const billRouter = createTRPCRouter({
 				version: z.optional(z.number()),
 			}),
 		)
-		.query(async ({ input, ctx }) => {
-			const { id, version } = input;
-
-			const bill = await ctx.db.legislation.findUniqueOrThrow({
+		.query(({ input, ctx }) =>
+			ctx.db.legislation_version.findFirst({
+				where: {
+					legislation_id: input.id,
+					legislation_version_id: input.version,
+				},
+				orderBy: { legislation_version_id: 'desc' },
 				select: {
-					legislation_version: {
+					legislation_version_id: true,
+					legislation_version: true,
+					legislation_content: {
 						select: {
-							legislation_version: true,
-							legislation_content: {
-								select: {
-									heading: true,
-									content_str: true,
-									content_type: true,
-									section_display: true,
-									parent_id: true,
-									order_number: true,
-									legislation_version_id: true,
-									legislation_content_id: true,
-									legislation_content_summary: {
-										select: {
-											summary: true,
-										},
-										orderBy: {
-											legislation_content_id: 'asc',
-										},
-									},
-									legislation_action_parse: {
-										select: {
-											actions: true,
-											citations: true,
-										},
-									},
-								},
-								orderBy: [
-									{ legislation_content_id: 'asc' },
-									{ parent_id: 'asc' },
-								],
-							},
-							legislation_version_tag: {
-								select: {
-									tags: true,
-								},
+							legislation_content_id: true,
+							parent_id: true,
+							content_type: true,
+							section_display: true,
+							heading: true,
+							content_str: true,
+							legislation_content_summary: {
+								select: { summary: true },
 							},
 						},
-						where: {
-							...(version && { legislation_version_id: version }),
-						},
+						orderBy: { legislation_content_id: 'asc' },
 					},
 				},
-				where: { legislation_id: id },
-			});
-
-			const latestVersion =
-				bill.legislation_version[bill.legislation_version.length - 1];
-
-			return {
-				...bill,
-				latestVersion,
-			};
+			}),
+		),
+	/** Finds clauses by their words, by what they change in the US Code and by meaning */
+	searchText: publicProcedure
+		.input(
+			z.object({
+				versionId: z.number().int(),
+				query: z.string().trim().min(1).max(MAX_TEXT_QUERY),
+			}),
+		)
+		.query(async ({ input }) => {
+			const query = new URLSearchParams({ query: input.query });
+			const response = await fetch(
+				`${FASTAPI_URL}/legislation_version/${input.versionId}/search?${query}`,
+				{ cache: 'no-store', signal: AbortSignal.timeout(45_000) },
+			).catch(() => null);
+			if (!response?.ok) {
+				throw new TRPCError({
+					code: 'BAD_GATEWAY',
+					message: 'The search is not available right now.',
+				});
+			}
+			return textSearchResult.parse(await response.json());
 		}),
 	search: publicProcedure
 		.input(

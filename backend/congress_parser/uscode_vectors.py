@@ -76,22 +76,22 @@ def to_embedding_model(row: LLMModel) -> EmbeddingModel:
     return replace(model, **{k: x for k, x in settings.items() if x is not None})
 
 
-def get_chosen_model(session) -> Tuple[int, EmbeddingModel]:
-    task = session.get(LLMTask, TASK, populate_existing=True)
+def get_chosen_model(session, key: str = TASK) -> Tuple[int, EmbeddingModel]:
+    task = session.get(LLMTask, key, populate_existing=True)
     if task is None or not task.enabled:
-        raise TaskUnavailable(f"{TASK} is turned off")
+        raise TaskUnavailable(f"{key} is turned off")
     row = (
         session.get(LLMModel, task.llm_model_id, populate_existing=True)
         if task.llm_model_id
         else None
     )
     if row is None or not row.enabled or row.kind != "embedding":
-        raise TaskUnavailable(f"{TASK} has no embedding model that is turned on")
+        raise TaskUnavailable(f"{key} has no embedding model that is turned on")
     return row.llm_model_id, to_embedding_model(row)
 
 
 def call_model(
-    model: EmbeddingModel, texts: List[str], host: str, **options
+    model: EmbeddingModel, texts: List[str], host: str, key: str = TASK, **options
 ) -> np.ndarray:
     """Embeds texts and records the usage"""
     start_time = time.monotonic()
@@ -104,7 +104,7 @@ def call_model(
         raise
     finally:
         record_usage(
-            task_key=TASK,
+            task_key=key,
             provider=model.provider,
             model=model.name,
             input_tokens=tokens,
@@ -113,22 +113,24 @@ def call_model(
         )
 
 
-def embed_parts(model: EmbeddingModel, texts: List[str], host: str) -> np.ndarray:
+def embed_parts(
+    model: EmbeddingModel, texts: List[str], host: str, key: str = TASK
+) -> np.ndarray:
     """
     Embeds texts that may have more tokens than expected, such as tables of numbers. Those
     get the average of their halves.
     """
     try:
-        return call_model(model, texts, host)
+        return call_model(model, texts, host, key)
     except TextTooLong:
         if len(texts) > 1:
             middle = len(texts) // 2
             halves = [texts[:middle], texts[middle:]]
-            return np.vstack([embed_parts(model, x, host) for x in halves])
+            return np.vstack([embed_parts(model, x, host, key) for x in halves])
         middle = len(texts[0]) // 2
         if middle == 0:
             raise
-        halves = embed_parts(model, [texts[0][:middle], texts[0][middle:]], host)
+        halves = embed_parts(model, [texts[0][:middle], texts[0][middle:]], host, key)
         return normalize(halves.mean(axis=0, keepdims=True))
 
 

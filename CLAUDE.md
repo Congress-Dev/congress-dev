@@ -89,9 +89,13 @@ python3 -m congress_parser.importers.votes       # Votes (--year 2026 --all fill
 python3 -m congress_parser.importers.statuses    # Actions, committees, subjects, related bills (--replace)
 python3 -m congress_parser.importers.sections    # Where the sections of bills come from (--bill 119-hr-1 shows them)
 python3 -m congress_parser.importers.embeddings  # Vectors of the US Code for search, only what changed
+python3 -m congress_parser.importers.bill_embeddings  # Vectors of bills, to search within them, only what changed
 
 # Compare embedding models on bills (needs no database with --ollama)
 python3 -m congress_parser.benchmarks.embeddings --ollama http://localhost:11434 --model ollama/nomic-embed-text
+
+# Check that searches within a bill find the right sections (needs 119-hr-1 in the database)
+python3 -m congress_parser.benchmarks.bill_search
 
 # Run Alembic migrations
 cd backend && alembic upgrade head
@@ -204,6 +208,8 @@ Key modules:
 - `bioguide/`: Legislator biographical data
 - `prompt_runners/`: LLM-based analysis. `llm.py` runs every call and records its tokens; tasks, prompts, models and provider keys are set at `/admin/ai` in hillstack and stored in the `prompts` schema. Never return or log `llm_provider.api_key`
 - `uscode_vectors.py`: Search of the US Code by meaning. Vectors of different models can't be compared, so search uses the previous model until the chosen one (task `uscode_search` at `/admin/ai`) is complete
+- `bill_search.py`: Search within a bill, by words in its clauses and in what they change in the US Code, and by meaning for a short list of related sections (task `bill_search` at `/admin/ai`)
+- `synonyms.py`: What laws call the things that people search for, such as SNAP for food stamps. When a search misses something, add the words here and the search to `SEARCHES` in `benchmarks/bill_search.py`
 - `benchmarks/embeddings.py`: Compares embedding models on bills. What a model needs before a text is in `KNOWN_MODELS` in `prompt_runners/embeddings.py`
 - `run_through.py`: Main orchestration
 - `compare.py`: Diff computation
