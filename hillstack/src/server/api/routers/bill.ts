@@ -358,7 +358,7 @@ export const billRouter = createTRPCRouter({
 				amount: Number(appropriation.amount),
 			}));
 		}),
-	/** The sections of the US Code that the bill changes, without the changes */
+	/** The sections of the US Code that the bill changes, with how many changes each has */
 	diffSections: publicProcedure
 		.input(z.object({ id: z.number() }))
 		.query(async ({ input, ctx }) => {
@@ -366,7 +366,6 @@ export const billRouter = createTRPCRouter({
 			if (version_id === null) return [];
 
 			const rows = await ctx.db.usc_content_diff.findMany({
-				distinct: ['usc_section_id'],
 				select: {
 					usc_section_id: true,
 					usc_chapter: {
@@ -383,8 +382,18 @@ export const billRouter = createTRPCRouter({
 				where: { version_id },
 			});
 
+			const sections = new Map<
+				number,
+				(typeof rows)[number] & { changes: number }
+			>();
+			for (const row of rows) {
+				const section = sections.get(row.usc_section_id);
+				if (section) section.changes += 1;
+				else sections.set(row.usc_section_id, { ...row, changes: 1 });
+			}
+
 			const compare = new Intl.Collator('en', { numeric: true }).compare;
-			return rows.sort(
+			return [...sections.values()].sort(
 				(a, b) =>
 					compare(
 						a.usc_chapter.short_title ?? '',
