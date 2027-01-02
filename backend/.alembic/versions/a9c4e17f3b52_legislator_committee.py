@@ -1,6 +1,6 @@
 """Keep which committees legislators are on
 
-Revision ID: d5e6f7a8b9c0
+Revision ID: a9c4e17f3b52
 Revises: c4d5e6f7a8b9
 Create Date: 2027-01-02 00:00:00.000000
 
@@ -12,7 +12,7 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = "d5e6f7a8b9c0"
+revision: str = "a9c4e17f3b52"
 down_revision: Union[str, None] = "c4d5e6f7a8b9"
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
