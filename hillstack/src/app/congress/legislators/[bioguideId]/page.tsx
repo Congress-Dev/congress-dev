@@ -1,25 +1,14 @@
-import FacebookIcon from '@mui/icons-material/Facebook';
-import Groups2Icon from '@mui/icons-material/Groups2';
-import InstagramIcon from '@mui/icons-material/Instagram';
-import PlaceIcon from '@mui/icons-material/Place';
-import XIcon from '@mui/icons-material/X';
-import YouTubeIcon from '@mui/icons-material/YouTube';
-import {
-	Avatar,
-	Box,
-	Card,
-	Container,
-	Divider,
-	List,
-	ListItem,
-	ListItemButton,
-	Toolbar,
-	Typography,
-} from '@mui/material';
+import { Avatar, Box, Typography } from '@mui/material';
 import type { Params } from 'next/dist/server/request/params';
-import Link from 'next/link';
 import { LegislatorFollow } from '~/app/congress/legislators/[bioguideId]/follow';
 import { LegislatorSpeakingStats } from '~/components/record/LegislatorSpeakingStats';
+import {
+	BillRows,
+	PageBand,
+	PageContainer,
+	PartyTag,
+	SectionHeading,
+} from '~/components/ui';
 import { stateAbbreviations } from '~/constants';
 import { api, HydrateClient } from '~/trpc/server';
 
@@ -151,223 +140,98 @@ export default async function LegislatorPage({
 		(sponsorship) => sponsorship.legislation,
 	);
 
+	const links = [
+		data.twitter && {
+			href: `https://x.com/${data.twitter}`,
+			label: `X: ${data.twitter}`,
+		},
+		data.facebook && {
+			href: `https://facebook.com/${data.facebook}`,
+			label: `Facebook: ${data.facebook}`,
+		},
+		data.youtube && {
+			href: `https://youtube.com/@${data.youtube}`,
+			label: `YouTube: ${data.youtube}`,
+		},
+		data.instagram && {
+			href: `https://instagram.com/${data.instagram}`,
+			label: `Instagram: ${data.instagram}`,
+		},
+	].filter((link) => !!link);
+	const state =
+		data.state &&
+		stateAbbreviations[data.state as keyof typeof stateAbbreviations];
+
 	return (
 		<HydrateClient>
-			<Container maxWidth='xl'>
-				<Box sx={{ display: { xs: 'block', md: 'flex' }, gap: 3 }}>
-					<Box
-						sx={{
-							flexBasis: '300px',
-							display: 'flex',
-							flexDirection: 'column',
-						}}
-					>
-						<Box
-							sx={{
-								display: 'flex',
-								justifyContent: { xs: 'center', md: 'left' },
-							}}
-						>
-							<Avatar
-								src={data.image_url ?? ''}
-								sx={{ width: '200px', height: '200px' }}
-							/>
-						</Box>
-						<Box sx={{ mt: 3 }}>
-							<Typography variant='h1'>{`${data.first_name} ${data.last_name}`}</Typography>
-							<Typography
-								color='textDisabled'
-								sx={{ fontWeight: 100 }}
-								variant='h2'
-							>
-								U.S. {data.job}
-							</Typography>
-						</Box>
-						<Box sx={{ mt: 2, mb: 3 }}>
-							<Box sx={{ display: 'flex', alignItems: 'center' }}>
-								<Groups2Icon
-									color='disabled'
-									sx={{ fontSize: '16px', mr: 1 }}
-								/>
-								<Typography variant='subtitle1'>
-									{data.party}
-								</Typography>
-							</Box>
-							<Box sx={{ display: 'flex', alignItems: 'center' }}>
-								<PlaceIcon
-									color='disabled'
-									sx={{ fontSize: '16px', mr: 1 }}
-								/>
-								<Typography variant='subtitle1'>
-									{data?.state &&
-										stateAbbreviations[
-											data.state as keyof typeof stateAbbreviations
-										]}
-								</Typography>
-							</Box>
-						</Box>
-						<LegislatorFollow bioguide_id={bioguideId as string} />
-						<Box
-							sx={{
-								my: 3,
-							}}
-						>
-							<Typography variant='subtitle1'>
-								{biographyData?.elected}
-							</Typography>
-						</Box>
-						<Divider />
-						<Box
-							sx={{
-								mt: 3,
-								display: 'flex',
-								flexDirection: 'column',
-								gap: 1,
-							}}
-						>
-							{data?.twitter && (
-								<Box
-									sx={{
-										display: 'flex',
-										alignItems: 'center',
-									}}
-								>
-									<XIcon
-										color='disabled'
-										sx={{ fontSize: '16px', mr: 1 }}
-									/>
-									<Typography variant='subtitle1'>
-										<a
-											href={`https://x.com/${data.twitter}`}
-											target='_blank'
-										>
-											{data.twitter}
-										</a>
-									</Typography>
-								</Box>
-							)}
-							{data?.facebook && (
-								<Box
-									sx={{
-										display: 'flex',
-										alignItems: 'center',
-									}}
-								>
-									<FacebookIcon
-										color='disabled'
-										sx={{ fontSize: '16px', mr: 1 }}
-									/>
-									<Typography variant='subtitle1'>
-										<a
-											href={`https://facebook.com/${data.facebook}`}
-											target='_blank'
-										>
-											{data.facebook}
-										</a>
-									</Typography>
-								</Box>
-							)}
-							{data?.youtube && (
-								<Box
-									sx={{
-										display: 'flex',
-										alignItems: 'center',
-									}}
-								>
-									<YouTubeIcon
-										color='disabled'
-										sx={{ fontSize: '16px', mr: 1 }}
-									/>
-									<Typography variant='subtitle1'>
-										<a
-											href={`https://youtube.com/@${data.youtube}`}
-											target='_blank'
-										>
-											{data.youtube}
-										</a>
-									</Typography>
-								</Box>
-							)}
-							{data?.instagram && (
-								<Box
-									sx={{
-										display: 'flex',
-										alignItems: 'center',
-									}}
-								>
-									<InstagramIcon
-										color='disabled'
-										sx={{ fontSize: '16px', mr: 1 }}
-									/>
-									<Typography variant='subtitle1'>
-										<a
-											href={`https://instagram.com/${data.instagram}`}
-											target='_blank'
-										>
-											{data.instagram}
-										</a>
-									</Typography>
-								</Box>
-							)}
-						</Box>
+			<PageBand
+				actions={
+					<LegislatorFollow bioguide_id={bioguideId as string} />
+				}
+				eyebrow={`U.S. ${data.job}`}
+				title={`${data.first_name} ${data.last_name}`}
+			>
+				<Box
+					sx={{
+						display: 'flex',
+						flexWrap: 'wrap',
+						alignItems: 'center',
+						gap: 2,
+						pb: 3,
+					}}
+				>
+					<Avatar
+						alt=''
+						src={data.image_url ?? ''}
+						sx={{ width: 96, height: 96 }}
+					/>
+					<PartyTag party={data.party} />
+					<Typography component='span'>{state}</Typography>
+				</Box>
+			</PageBand>
+			<PageContainer sx={{ py: 4 }}>
+				<Box
+					sx={{
+						display: 'grid',
+						gap: 6,
+						gridTemplateColumns: { xs: '1fr', md: '3fr 2fr' },
+					}}
+				>
+					<Box sx={{ minWidth: 0 }}>
+						<SectionHeading title='Recent legislation' />
+						<BillRows
+							bills={legislation.filter((bill) => !!bill)}
+						/>
 					</Box>
-					<Box sx={{ flexGrow: 1, my: { xs: 3 } }}>
-						<Card variant='outlined'>
-							<Toolbar
-								disableGutters
-								sx={{
-									px: 2,
-									height: '35px',
-									minHeight: '35px',
-									display: 'flex',
-								}}
-								variant='dense'
-							>
-								Recent Legislation
-							</Toolbar>
-							<List dense>
-								{legislation.map((bill) => (
-									<ListItem
-										disablePadding
-										key={bill?.legislation_id}
-									>
-										<ListItemButton>
-											<Link
-												href={`/congress/bills/${bill?.legislation_id}`}
-												style={{
-													width: '100%',
-													display: 'block',
-												}}
-											>
-												<Box
-													sx={{
-														display: 'flex',
-														flexDirection: 'column',
-													}}
-												>
-													<Typography color='primary'>
-														{bill?.title}
-													</Typography>
-													<Typography variant='caption'>
-														{`${bill?.congress?.session_number}th - `}
-														{bill?.chamber ===
-														'House'
-															? 'H.R'
-															: 'S'}
-														{'. #'}
-														{bill?.number}
-													</Typography>
-												</Box>
-											</Link>
-										</ListItemButton>
-									</ListItem>
+					<Box sx={{ minWidth: 0 }}>
+						{biographyData?.elected && (
+							<Box sx={{ mb: 4 }}>
+								<SectionHeading title='Service' />
+								<Typography>{biographyData.elected}</Typography>
+							</Box>
+						)}
+						{links.length > 0 && (
+							<Box sx={{ mb: 4 }}>
+								<SectionHeading title='Elsewhere' />
+								{links.map((link) => (
+									<Box key={link.href} sx={{ py: 0.5 }}>
+										<a
+											href={link.href}
+											rel='noreferrer'
+											target='_blank'
+										>
+											{link.label}
+										</a>
+									</Box>
 								))}
-							</List>
-						</Card>
-						<LegislatorSpeakingStats bioguideId={bioguideId as string} />
+							</Box>
+						)}
+						<LegislatorSpeakingStats
+							bioguideId={bioguideId as string}
+						/>
 					</Box>
 				</Box>
-			</Container>
+			</PageContainer>
 		</HydrateClient>
 	);
 }

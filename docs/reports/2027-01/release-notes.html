@@ -1,0 +1,50 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Congress.dev release notes, January 2027</title><link rel="stylesheet" href="../report.css">
+<style>@page{@bottom-left{content:"Congress.Dev  |  Release notes, January 2027"}}</style></head><body>
+<header class="mast"><div class="brand"><img src="../logo.png" alt="">Congress.Dev</div><h1>Release notes</h1><span class="pill">January 2027</span><span class="date">Changes released December 28, 2026 to January 2, 2027</span></header><main>
+<p class="lead">This release adds the full US Code, the Congressional Record and bill amendments to the <a href="https://beta.congress.dev">beta site</a>, along with a page for tracking the laws and bills you care about. On both sites, more of what a bill would change in the law now shows up.</p>
+
+<h2>New <span class="pill">Beta site</span></h2><section class="card"><h3>Browse and compare the US Code</h3>
+<p>Read any title, chapter or section of the <a href="https://beta.congress.dev/congress/uscode">US Code</a>, with its notes and source credits. Citations link to the section they refer to, and you can open the same section in an earlier release.</p>
+<p><a href="https://beta.congress.dev/congress/uscode/compare">Compare releases</a> lists the sections that were changed, added or removed between two releases, and highlights the words that changed.</p></section>
+<section class="card"><h3>See which parts of the law a bill changes</h3>
+<p>A bill’s Changes tab now opens with an overview of the US Code titles it amends, those with the most changes first. Where a bill touches only a few sections of a title, they are named, which can help you spot a rider. The tab loads one section at a time, so very large bills such as H.R. 1 no longer hang.</p>
+<img src="changes.png" alt="Changes tab of H.R. 1, listing the US Code titles it changes"><p class="cap">The Changes tab of H.R. 1, the One Big Beautiful Bill Act.</p></section>
+<section class="card"><h3>Follow amendments</h3>
+<p>Bills have a new Amendments tab with each amendment’s sponsor, description and outcome, and the vote count where there is one. You can filter by outcome and read the text of most Senate amendments.</p>
+<img src="amendments.png" alt="Amendments tab of H.R. 1, with outcomes and vote counts"><p class="cap">Amendments to H.R. 1. Those with an outcome come first.</p></section>
+<section class="card"><h3>Read the Congressional Record</h3>
+<p>The <a href="https://beta.congress.dev/congress/record">Record</a> section has daily transcripts from the House and Senate, organized by speaker. A bill’s Debates tab shows where the Record mentions it, legislator pages show recent speeches, and a <a href="https://beta.congress.dev/congress/record/stats">statistics page</a> ranks members by words spoken.</p></section>
+<section class="card"><h3>Track laws and bills</h3>
+<p>Sign in and open <a href="https://beta.congress.dev/user/tracking">Tracking</a> to follow sections of the US Code and individual bills. Add a section by its citation, such as 42 U.S.C. 1395ww(d), to see the bills that would change it. An activity feed shows new bills, status changes, votes and mentions in the Record, and your followed bills are grouped by stage.</p></section>
+
+<h2>Improvements on both sites</h2><section class="card"><h3>More complete bill changes</h3><p>More of the amendments in a bill now show up as changes to the law.</p>
+<div class="row"><span>Large bills</span><div class="track"><i style="width:70%"></i><i class="was" style="width:46%"></i></div><span>46% to <strong>70%</strong></span></div>
+<div class="row"><span>Other bills</span><div class="track"><i style="width:74%"></i><i class="was" style="width:48%"></i></div><span>48% to <strong>74%</strong></span></div>
+<p class="cap">Approximate share of amendments shown as a change, before (dark) and after (light), in a test of 537 bill versions.</p></section><div class="card">
+<ul class="list">
+
+<li><b>The right starting point.</b> Bills are compared with the US Code as it stood at the time of the bill. Bills that have since become law no longer appear to change little or nothing.</li>
+<li><b>More accurate citations.</b> Links between sections of the US Code now come from the official text. Many of the old links pointed to the wrong section, or nowhere.</li>
+<li><b>Ready for the 120th Congress.</b> Bills, votes and sponsors will follow the new Congress when it begins, and the last bills of the 119th will still be added.</li>
+</ul>
+
+</div>
+<h2>Fixes</h2><div class="card">
+<ul class="list">
+<li>Fixed an import problem that had kept nearly 4,000 bills, including H.R. 1, off the site.</li>
+<li>Added 22 members of Congress who were missing. Bills by members who joined later in the 119th Congress had been shown without a sponsor.</li>
+<li>Restored US Code sections that were missing, including the appendices of titles 5, 11, 18 and 28.</li>
+<li>Fixed vote imports, which had been missing votes from 2026.</li>
+<li>Tracking a section now finds bills that change any part of it, and no longer includes other sections whose numbers start the same way.</li>
+<li>Following bills and saving interests now works for accounts created on the beta site.</li>
+<li>Congress.dev stays online while it is being updated, and the bills page no longer fails after a restart.</li>
+</ul>
+
+</div><h2>Known issues</h2><div class="card">
+<ul class="list">
+<li>The Debates tab is empty for some bills that were added recently, including H.R. 1. For some Senate bills it also lists passages that don’t mention the bill.</li>
+<li>Some changes to the law can’t be shown yet, such as amendments to an Act that don’t give a US Code citation, and entirely new chapters.</li>
+<li>House amendments have a description but no full text.</li>
+<li>Recently added members don’t have a photo or biography yet.</li>
+</ul>
+</div></main></body></html>

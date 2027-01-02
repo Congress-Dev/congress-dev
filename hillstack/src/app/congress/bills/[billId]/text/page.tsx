@@ -6,7 +6,6 @@ import {
 	CircularProgress,
 	InputAdornment,
 	Link as MuiLink,
-	Paper,
 	TextField,
 	Typography,
 } from '@mui/material';
@@ -14,6 +13,7 @@ import type { Params } from 'next/dist/server/request/params';
 import Form from 'next/form';
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { LegalText } from '~/components/ui';
 import type { RouterOutputs } from '~/trpc/react';
 import { api } from '~/trpc/server';
 import {
@@ -43,11 +43,11 @@ function Clauses({ rows, outline }: { rows: ClauseRow[]; outline: Outline }) {
 function Related({ rows, ids }: { rows: ClauseRow[]; ids: number[] }) {
 	const byId = new Map(rows.map((row) => [row.legislation_content_id, row]));
 	return (
-		<Paper sx={{ p: 2, mb: 2 }} variant='outlined'>
-			<Typography component='h2' variant='subtitle2'>
+		<Box sx={{ my: 3 }}>
+			<Typography component='h2' variant='h3'>
 				Sections that may be related
 			</Typography>
-			<Typography color='text.secondary' variant='body2'>
+			<Typography color='text.secondary' sx={{ mt: 0.5 }} variant='body2'>
 				These don't have the words, but a model finds them close in
 				meaning. It can be wrong.
 			</Typography>
@@ -61,7 +61,7 @@ function Related({ rows, ids }: { rows: ClauseRow[]; ids: number[] }) {
 					</li>
 				))}
 			</Box>
-		</Paper>
+		</Box>
 	);
 }
 
@@ -89,7 +89,7 @@ function SearchResults({
 
 	return (
 		<>
-			<Typography role='status' sx={{ mb: 1 }} variant='body2'>
+			<Typography role='status' sx={{ mb: 2 }}>
 				{found.size > 0
 					? `Found in ${count(found.size, 'clause')} of ${count(sections.size, 'section')}.`
 					: 'No clause has these words, or changes a part of the US Code that does.'}
@@ -103,9 +103,14 @@ function SearchResults({
 			{result.related.length > 0 && (
 				<Related ids={result.related} rows={rows} />
 			)}
-			{shown.size > 0 &&
-				groupByShown(rows, shown, outline.section, result.related).map(
-					(group) =>
+			{shown.size > 0 && (
+				<LegalText>
+					{groupByShown(
+						rows,
+						shown,
+						outline.section,
+						result.related,
+					).map((group) =>
 						group.shown ? (
 							group.rows.map((row) => {
 								const id = row.legislation_content_id;
@@ -146,7 +151,9 @@ function SearchResults({
 								<Clauses outline={outline} rows={group.rows} />
 							</Box>
 						),
-				)}
+					)}
+				</LegalText>
+			)}
 		</>
 	);
 }
@@ -176,7 +183,9 @@ async function BillText({ billId, query }: { billId: number; query: string }) {
 					text.
 				</Alert>
 			)}
-			<Clauses outline={outline} rows={rows} />
+			<LegalText>
+				<Clauses outline={outline} rows={rows} />
+			</LegalText>
 		</>
 	);
 }
@@ -196,12 +205,11 @@ export default async function BillTextPage({
 	const path = `/congress/bills/${billId}/text`;
 
 	return (
-		<>
+		<Box sx={{ maxWidth: 900, mx: 'auto' }}>
 			<Form action={path} role='search' scroll={false}>
-				<Box sx={{ display: 'flex', gap: 1, my: 2 }}>
+				<Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mb: 3 }}>
 					<TextField
 						defaultValue={query}
-						fullWidth
 						key={query}
 						name='q'
 						placeholder='Search this bill and the laws it changes'
@@ -220,8 +228,9 @@ export default async function BillTextPage({
 								),
 							},
 						}}
+						sx={{ flex: '1 1 260px' }}
 					/>
-					<Button type='submit' variant='outlined'>
+					<Button type='submit' variant='contained'>
 						Search
 					</Button>
 					{query && (
@@ -234,6 +243,6 @@ export default async function BillTextPage({
 			<Suspense fallback={<CircularProgress />} key={query}>
 				<BillText billId={Number(billId)} query={query ?? ''} />
 			</Suspense>
-		</>
+		</Box>
 	);
 }

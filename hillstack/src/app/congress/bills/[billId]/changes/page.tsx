@@ -11,9 +11,15 @@ import {
 import type { Params } from 'next/dist/server/request/params';
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { LegalText } from '~/components/ui';
 import type { DiffTreeNode as TreeNode } from '~/server/api/helpers/bill';
+import { colors } from '~/theme/tokens';
 import { api } from '~/trpc/server';
-import { formatUSCodeHeading, formatUSCodeText } from '~/utils/uscode';
+import {
+	formatUSCodeHeading,
+	formatUSCodeText,
+	titleCase,
+} from '~/utils/uscode';
 import { TitleOverview } from './overview';
 
 interface NodeProps {
@@ -35,13 +41,13 @@ const ContentDisplay = (content: Diff) => {
 		<Box>
 			<Box sx={{ display: 'flex' }}>
 				<Typography
-					sx={{ mr: 0.5, fontFamily: 'monospace', fontSize: '12px' }}
+					sx={{ mr: 0.5, fontSize: 'inherit', fontFamily: 'inherit' }}
 					variant={'subtitle2'}
 				>
 					{formatUSCodeText(content.section_display)}
 				</Typography>
 				<Typography
-					sx={{ flex: 1, fontFamily: 'monospace', fontSize: '12px' }}
+					sx={{ flex: 1, fontSize: 'inherit', fontFamily: 'inherit' }}
 				>
 					{content.heading && content.heading?.trim() !== ''
 						? formatUSCodeText(content.heading)
@@ -50,7 +56,7 @@ const ContentDisplay = (content: Diff) => {
 			</Box>
 			{content.heading && content.heading?.trim() !== '' ? (
 				<Typography
-					sx={{ ml: 3, fontFamily: 'monospace', fontSize: '12px' }}
+					sx={{ ml: 3, fontSize: 'inherit', fontFamily: 'inherit' }}
 				>
 					{formatUSCodeText(content.content_str)}
 				</Typography>
@@ -77,19 +83,21 @@ const DiffTreeNode: React.FC<NodeProps> = ({ node, diffs, depth = 0 }) => {
 					style={{
 						padding: '4px 6px',
 						paddingLeft: depth * INDENT,
-						background: hasChange
-							? 'rgba(255, 0, 0, 0.09)'
-							: 'transparent',
+						background: hasChange ? colors.removed : 'transparent',
 						borderLeft: hasChange
-							? '3px solid #d90606ff'
+							? `3px solid ${colors.removedText}`
 							: '3px solid transparent',
 						cursor: hasChildren ? 'pointer' : 'default',
-						fontFamily: 'monospace',
-						fontSize: '14px',
+						fontFamily: 'inherit',
 						display: 'flex',
 						alignItems: 'center',
 					}}
 				>
+					{hasChange && (
+						<strong style={{ marginRight: 8, flexShrink: 0 }}>
+							Was
+						</strong>
+					)}
 					{hasChildren ? (
 						<span style={{ marginRight: 4, userSelect: 'none' }}>
 							<ContentDisplay {...node} />
@@ -104,20 +112,18 @@ const DiffTreeNode: React.FC<NodeProps> = ({ node, diffs, depth = 0 }) => {
 					style={{
 						padding: '4px 6px',
 						paddingLeft: depth * INDENT,
-						background: hasDiff
-							? 'rgba(30, 255, 0, 0.09)'
-							: 'transparent',
+						background: hasDiff ? colors.added : 'transparent',
 						borderLeft: hasDiff
-							? '3px solid #18d906ff'
+							? `3px solid ${colors.addedText}`
 							: '3px solid transparent',
-						fontFamily: 'monospace',
-						fontSize: '14px',
+						fontFamily: 'inherit',
 						display: 'flex',
 						alignItems: 'center',
 						marginTop: 2,
 					}}
 				>
 					<span>
+						<strong style={{ display: 'block' }}>New text</strong>
 						<ContentDisplay
 							content_str={theDiff.content_str}
 							heading={theDiff.heading ?? node.heading}
@@ -185,7 +191,7 @@ export default async function BillChangesPage({
 
 	const titles = new Map<string, typeof sections>();
 	for (const x of sections) {
-		const title = `${x.usc_chapter.short_title} - ${x.usc_chapter.long_title ?? ''}`;
+		const title = `${x.usc_chapter.short_title} - ${titleCase(x.usc_chapter.long_title ?? '')}`;
 		const list = titles.get(title) ?? [];
 		list.push(x);
 		titles.set(title, list);
@@ -216,7 +222,9 @@ export default async function BillChangesPage({
 							dense
 							key={title}
 							subheader={
-								<ListSubheader>{`U.S.C ${title}`}</ListSubheader>
+								<ListSubheader sx={{ lineHeight: 1.4, py: 1 }}>
+									{`Title ${title}`}
+								</ListSubheader>
 							}
 						>
 							{items.map((x) => (
@@ -237,7 +245,7 @@ export default async function BillChangesPage({
 						</List>
 					))}
 				</Card>
-				<Card sx={{ flex: 1, minWidth: 0, px: 2 }}>
+				<LegalText sx={{ flex: 1, minWidth: 0, p: { xs: 1, md: 2 } }}>
 					<Suspense
 						fallback={<CircularProgress sx={{ m: 2 }} />}
 						key={section.usc_section_id}
@@ -247,7 +255,7 @@ export default async function BillChangesPage({
 							sectionId={section.usc_section_id}
 						/>
 					</Suspense>
-				</Card>
+				</LegalText>
 			</Box>
 		</>
 	);

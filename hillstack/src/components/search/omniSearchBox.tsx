@@ -25,7 +25,6 @@ export function OmniSearchBox<T extends ToolbarFilterOptionMap>({
 			id='outlined-basic'
 			onChange={(e) => onQueryChange(e.target.value)}
 			placeholder='Search'
-			size='small'
 			slotProps={{
 				input: {
 					sx: { pl: 1 },
@@ -55,8 +54,8 @@ export function OmniSearchBox<T extends ToolbarFilterOptionMap>({
 				},
 			}}
 			sx={{
-				minWidth: '75%',
-				pb: 2,
+				maxWidth: '100%',
+				width: 720,
 			}}
 			value={query}
 			variant='outlined'

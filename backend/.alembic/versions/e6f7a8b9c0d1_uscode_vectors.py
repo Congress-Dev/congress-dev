@@ -4,7 +4,7 @@ Needs the pgvector extension on the database server, such as the package
 postgresql-16-pgvector.
 
 Revision ID: e6f7a8b9c0d1
-Revises: d5e6f7a8b9c0
+Revises: d5e6f7a8b9c0, a9c4e17f3b52
 Create Date: 2027-01-01 14:30:00.000000
 
 """
@@ -18,7 +18,9 @@ from congress_db.models import Vector
 
 # revision identifiers, used by Alembic.
 revision: str = "e6f7a8b9c0d1"
-down_revision: Union[str, None] = "d5e6f7a8b9c0"
+# Both follow c4d5e6f7a8b9. The first one was already done on the server when the other was
+# merged, so this joins them
+down_revision: Union[str, Sequence[str], None] = ("d5e6f7a8b9c0", "a9c4e17f3b52")
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 

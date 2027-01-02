@@ -298,6 +298,7 @@ model legislation_committee {
   legislation_committee             legislation_committee?              @relation("legislation_committeeTolegislation_committee", fields: [parent_id], references: [legislation_committee_id], onDelete: Cascade, onUpdate: NoAction)
   other_legislation_committee       legislation_committee[]             @relation("legislation_committeeTolegislation_committee")
   legislation_committee_association legislation_committee_association[]
+  legislator_committee    legislator_committee[]
 
   @@index([committee_id], map: "ix_legislation_committee_committee_id")
   @@index([congress_id], map: "ix_legislation_committee_congress_id")
@@ -593,11 +594,28 @@ model legislator {
   user_legislator                   user_legislator[]
   crec_speech                       crec_speech[]
   legislation_amendment_sponsorship legislation_amendment_sponsorship[]
+  legislator_committee    legislator_committee[]
 
   @@index([district], map: "ix_legislator_district")
   @@index([lis_id], map: "ix_legislator_lis_id")
   @@index([party], map: "ix_legislator_party")
   @@index([state], map: "ix_legislator_state")
+  @@schema("public")
+}
+
+/// A seat on a committee now, replaced by each import
+model legislator_committee {
+  legislator_committee_id  Int                   @id @default(autoincrement())
+  bioguide_id              String                @db.VarChar
+  legislation_committee_id Int
+  rank                     Int?
+  title                    String?               @db.VarChar
+  side                     String?               @db.VarChar
+  legislator               legislator            @relation(fields: [bioguide_id], references: [bioguide_id], onDelete: Cascade, onUpdate: NoAction)
+  legislation_committee    legislation_committee @relation(fields: [legislation_committee_id], references: [legislation_committee_id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([bioguide_id], map: "ix_legislator_committee_bioguide_id")
+  @@index([legislation_committee_id], map: "ix_legislator_committee_legislation_committee_id")
   @@schema("public")
 }
 

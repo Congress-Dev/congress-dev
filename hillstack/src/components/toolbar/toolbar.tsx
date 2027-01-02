@@ -1,7 +1,4 @@
-import AllInboxIcon from '@mui/icons-material/AllInbox';
 import Box from '@mui/material/Box';
-import Divider from '@mui/material/Divider';
-import MuiToolbar from '@mui/material/Toolbar';
 
 export { ToolbarFilter } from './filter';
 
@@ -12,19 +9,22 @@ export interface ToolbarProps {
 
 export function Toolbar({ results, filters }: ToolbarProps) {
 	return (
-		<MuiToolbar disableGutters variant='dense'>
-			<AllInboxIcon sx={{ mr: 1 }} />
-			{results.toLocaleString()} Results
-			<Divider flexItem orientation='vertical' sx={{ mx: 2 }} />
-			<Box
-				sx={{
-					display: 'flex',
-					flexGrow: 1,
-					justifyContent: 'flex-end',
-				}}
-			>
+		<Box
+			sx={{
+				display: 'flex',
+				flexWrap: 'wrap',
+				alignItems: 'center',
+				justifyContent: 'space-between',
+				gap: 1,
+				py: 0.5,
+			}}
+		>
+			<Box aria-live='polite' sx={{ fontWeight: 700 }}>
+				{results.toLocaleString('en-US')} results
+			</Box>
+			<Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
 				{filters}
 			</Box>
-		</MuiToolbar>
+		</Box>
 	);
 }
