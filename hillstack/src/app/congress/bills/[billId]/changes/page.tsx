@@ -13,6 +13,7 @@ import Link from 'next/link';
 import { Suspense } from 'react';
 import type { DiffTreeNode as TreeNode } from '~/server/api/helpers/bill';
 import { api } from '~/trpc/server';
+import { TitleOverview } from './overview';
 
 const cleanStr = (input: string | null) =>
 	input?.replace(/<usccite\b[^>]*>(.*?)<\/usccite>/gs, '$1');
@@ -193,58 +194,61 @@ export default async function BillChangesPage({
 	}
 
 	return (
-		<Box
-			sx={{
-				display: 'flex',
-				flexDirection: { xs: 'column', md: 'row' },
-				alignItems: { md: 'flex-start' },
-				gap: 2,
-			}}
-		>
-			<Card
-				component='nav'
+		<>
+			<TitleOverview open={!picked} titles={titles} />
+			<Box
 				sx={{
-					width: { md: 320 },
-					flexShrink: 0,
-					maxHeight: { xs: '35vh', md: '75vh' },
-					overflowY: 'auto',
+					display: 'flex',
+					flexDirection: { xs: 'column', md: 'row' },
+					alignItems: { md: 'flex-start' },
+					gap: 2,
 				}}
 			>
-				{[...titles].map(([title, items]) => (
-					<List
-						dense
-						key={title}
-						subheader={
-							<ListSubheader>{`U.S.C ${title}`}</ListSubheader>
-						}
-					>
-						{items.map((x) => (
-							<ListItemButton
-								component={Link}
-								href={`?section=${x.usc_section_id}`}
-								key={x.usc_section_id}
-								scroll={false}
-								selected={x === section}
-							>
-								<ListItemText
-									primary={`${x.usc_section.section_display ?? ''} ${x.usc_section.heading ?? ''}`}
-								/>
-							</ListItemButton>
-						))}
-					</List>
-				))}
-			</Card>
-			<Card sx={{ flex: 1, minWidth: 0, px: 2 }}>
-				<Suspense
-					fallback={<CircularProgress sx={{ m: 2 }} />}
-					key={section.usc_section_id}
+				<Card
+					component='nav'
+					sx={{
+						width: { md: 320 },
+						flexShrink: 0,
+						maxHeight: { xs: '35vh', md: '75vh' },
+						overflowY: 'auto',
+					}}
 				>
-					<SectionChanges
-						billId={billId}
-						sectionId={section.usc_section_id}
-					/>
-				</Suspense>
-			</Card>
-		</Box>
+					{[...titles].map(([title, items]) => (
+						<List
+							dense
+							key={title}
+							subheader={
+								<ListSubheader>{`U.S.C ${title}`}</ListSubheader>
+							}
+						>
+							{items.map((x) => (
+								<ListItemButton
+									component={Link}
+									href={`?section=${x.usc_section_id}`}
+									key={x.usc_section_id}
+									scroll={false}
+									selected={x === section}
+								>
+									<ListItemText
+										primary={`${x.usc_section.section_display ?? ''} ${x.usc_section.heading ?? ''}`}
+									/>
+								</ListItemButton>
+							))}
+						</List>
+					))}
+				</Card>
+				<Card sx={{ flex: 1, minWidth: 0, px: 2 }}>
+					<Suspense
+						fallback={<CircularProgress sx={{ m: 2 }} />}
+						key={section.usc_section_id}
+					>
+						<SectionChanges
+							billId={billId}
+							sectionId={section.usc_section_id}
+						/>
+					</Suspense>
+				</Card>
+			</Box>
+		</>
 	);
 }
