@@ -28,6 +28,7 @@ import { api } from '~/trpc/react';
 import { type Model, modelName, useAvailability } from './shared';
 
 type Provider = 'ollama' | 'gemini';
+type Kind = 'text' | 'embedding';
 
 const parsePrice = (value: string) =>
 	value.trim() === '' ? null : Number(value);
@@ -36,7 +37,17 @@ const isPrice = (value: string) => {
 	return price === null || (Number.isFinite(price) && price >= 0);
 };
 
-// Adds a model, or changes the prices of an existing one
+const parseContext = (value: string) =>
+	value.trim() === '' ? null : Number(value);
+const isContext = (value: string) => {
+	const context = parseContext(value);
+	return (
+		context === null ||
+		(Number.isInteger(context) && context >= 64 && context <= 1_000_000)
+	);
+};
+
+// Adds a model, or changes the settings of an existing one
 function ModelDialog({
 	model,
 	onClose,
@@ -47,6 +58,14 @@ function ModelDialog({
 	const utils = api.useUtils();
 	const [provider, setProvider] = useState<Provider>('gemini');
 	const [name, setName] = useState('');
+	const [kind, setKind] = useState<Kind>(
+		model?.kind === 'embedding' ? 'embedding' : 'text',
+	);
+	const [context, setContext] = useState(model?.context?.toString() ?? '');
+	const [documentPrefix, setDocumentPrefix] = useState(
+		model?.document_prefix ?? '',
+	);
+	const [queryPrefix, setQueryPrefix] = useState(model?.query_prefix ?? '');
 	const [inputPrice, setInputPrice] = useState(
 		model?.input_price?.toString() ?? '',
 	);
@@ -68,25 +87,30 @@ function ModelDialog({
 	const offer = available.data?.[provider];
 
 	const save = () => {
-		const prices = {
+		const embedding = kind === 'embedding';
+		const settings = {
 			input_price: parsePrice(inputPrice),
 			output_price: parsePrice(outputPrice),
+			context: embedding ? parseContext(context) : null,
+			// Not trimmed, most of them end with a space
+			document_prefix: (embedding && documentPrefix) || null,
+			query_prefix: (embedding && queryPrefix) || null,
 		};
 		if (model) {
 			update.mutate({
 				llm_model_id: model.llm_model_id,
 				enabled: model.enabled,
-				...prices,
+				...settings,
 			});
 		} else {
-			create.mutate({ provider, name, ...prices });
+			create.mutate({ provider, name, kind, ...settings });
 		}
 	};
 
 	return (
 		<Dialog fullWidth maxWidth='sm' onClose={onClose} open>
 			<DialogTitle>
-				{model ? `Prices of ${model.name}` : 'Add a model'}
+				{model ? `Settings of ${model.name}` : 'Add a model'}
 			</DialogTitle>
 			<DialogContent>
 				{!model && (
@@ -96,14 +120,32 @@ function ModelDialog({
 							label='Provider'
 							margin='dense'
 							onChange={(event) => {
-								setProvider(event.target.value as Provider);
+								const value = event.target.value as Provider;
+								setProvider(value);
 								setName('');
+								if (value === 'gemini') setKind('text');
 							}}
 							select
 							value={provider}
 						>
 							<MenuItem value='gemini'>Gemini</MenuItem>
 							<MenuItem value='ollama'>Ollama</MenuItem>
+						</TextField>
+						<TextField
+							disabled={provider !== 'ollama'}
+							fullWidth
+							label='Kind'
+							margin='dense'
+							onChange={(event) =>
+								setKind(event.target.value as Kind)
+							}
+							select
+							value={kind}
+						>
+							<MenuItem value='text'>Writes answers</MenuItem>
+							<MenuItem value='embedding'>
+								Embedding, for search
+							</MenuItem>
 						</TextField>
 						<Autocomplete
 							freeSolo
@@ -144,6 +186,39 @@ function ModelDialog({
 						value={outputPrice}
 					/>
 				</Box>
+				{kind === 'embedding' && (
+					<>
+						<TextField
+							error={!isContext(context)}
+							fullWidth
+							helperText='These three can stay empty for well-known models. Changing the words before a section makes the nightly import do all sections again.'
+							label='Most tokens it takes'
+							margin='dense'
+							onChange={(event) => setContext(event.target.value)}
+							value={context}
+						/>
+						<TextField
+							fullWidth
+							label='Words before a section'
+							margin='dense'
+							multiline
+							onChange={(event) =>
+								setDocumentPrefix(event.target.value)
+							}
+							value={documentPrefix}
+						/>
+						<TextField
+							fullWidth
+							label='Words before a search'
+							margin='dense'
+							multiline
+							onChange={(event) =>
+								setQueryPrefix(event.target.value)
+							}
+							value={queryPrefix}
+						/>
+					</>
+				)}
 				{error && <Alert severity='error'>{error.message}</Alert>}
 			</DialogContent>
 			<DialogActions>
@@ -154,7 +229,8 @@ function ModelDialog({
 						update.isPending ||
 						(!model && !name.trim()) ||
 						!isPrice(inputPrice) ||
-						!isPrice(outputPrice)
+						!isPrice(outputPrice) ||
+						(kind === 'embedding' && !isContext(context))
 					}
 					onClick={save}
 					variant='contained'
@@ -200,6 +276,7 @@ export function Models() {
 					<TableHead>
 						<TableRow>
 							<TableCell>Model</TableCell>
+							<TableCell>Kind</TableCell>
 							<TableCell>Status</TableCell>
 							<TableCell>Used by</TableCell>
 							<TableCell align='right'>Input / million</TableCell>
@@ -222,6 +299,11 @@ export function Models() {
 							return (
 								<TableRow key={model.llm_model_id}>
 									<TableCell>{modelName(model)}</TableCell>
+									<TableCell>
+										{model.kind === 'embedding'
+											? 'Embedding'
+											: 'Text'}
+									</TableCell>
 									<TableCell>
 										{status ? (
 											<Tooltip title={status.detail}>
@@ -258,7 +340,7 @@ export function Models() {
 											onClick={() => setDialog({ model })}
 											size='small'
 										>
-											Edit prices
+											Edit
 										</Button>
 									</TableCell>
 									<TableCell>

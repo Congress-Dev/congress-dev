@@ -1,7 +1,7 @@
 from typing import Any, Dict, List
 from congress_db.models import LegislationVersionEnum
 
-from congress_fastapi.handlers.uscode import read_usc_section, search_chroma
+from congress_fastapi.handlers.uscode import read_usc_section, search_uscode
 from congress_fastapi.models.uscode import USCodeSearchRequest, USCodeSearchResponse
 from fastapi import APIRouter, HTTPException, Query, status
 
@@ -21,7 +21,7 @@ router = APIRouter(tags=["USCode"])
 
 @router.post("/uscode/search", tags=["MCP"])
 async def post_uscode_search(body: USCodeSearchRequest) -> List[USCodeSearchResponse]:
-    return await search_chroma(body.query, body.results)
+    return await search_uscode(body.query, body.results)
 
 
 @router.get("/uscode/{title}/{section}", tags=["MCP"])

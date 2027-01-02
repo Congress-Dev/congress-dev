@@ -28,6 +28,7 @@ export const colors = {
 	removed: '#f8d7d4',
 	removedText: '#6e1a14',
 	paperWarm: '#f4efe4',
+	found: '#ffe9a8',
 	// The shelf of US Code titles
 	spine: '#a9b8cc',
 	spineBand: '#93a5bd',

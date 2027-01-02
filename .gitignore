@@ -5,3 +5,4 @@
 .volume
 .resources
 *.backup
+embedding_benchmark/

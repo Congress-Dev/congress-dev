@@ -1,7 +1,10 @@
+import asyncio
 from typing import Dict, List
 
 from congress_fastapi.models.legislation.diff import BillDiffMetadataList
 from congress_db.models import UserIdent
+from congress_fastapi.models.legislation.bill_search import BillSearchResult
+from congress_parser import bill_search
 from congress_parser.prompt_runners.llm import ModelUnavailable, TaskUnavailable
 from congress_parser.prompt_runners.utils import get_legis_by_parent_and_id, print_clause
 from congress_fastapi.handlers.user import get_llm_query_result, insert_llm_query_result
@@ -274,3 +277,30 @@ async def get_legislation_version_diffs(
             detail="Legislation version not found",
         )
     return obj
+
+
+@router.get(
+    "/legislation_version/{legislation_version_id}/search",
+    responses={
+        status.HTTP_404_NOT_FOUND: {
+            "model": Error,
+            "detail": "Legislation not found",
+        },
+    },
+    tags=["MCP"],
+)
+async def get_legislation_version_search(
+    legislation_version_id: int,
+    query: str = Query(min_length=1, max_length=200),
+) -> BillSearchResult:
+    """
+    Searches the text of a bill. Has the clauses with the words or their synonyms, the
+    clauses that change a part of the US Code with those, and sections that are related.
+    """
+    # In a thread, other requests don't wait for the model
+    result = await asyncio.to_thread(bill_search.search, legislation_version_id, query)
+    if result is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Legislation not found"
+        )
+    return result

@@ -2,6 +2,7 @@
 
 from datetime import datetime
 
+import pytest
 from lxml import etree
 
 from congress_parser.run_through import (
@@ -124,3 +125,25 @@ def test_title_and_date_without_metadata():
     assert find_effective_date(root) == datetime(2025, 12, 16)
     assert find_effective_date(etree.fromstring("<bill/>")) is None
     assert find_title(etree.fromstring("<bill/>")) == UNKNOWN_TITLE
+
+
+def section(number, text):
+    return f"<section id='S{number}'><enum>{number}.</enum><text>{text}</text></section>"
+
+
+@pytest.mark.parametrize(
+    "bodies,expected",
+    [
+        # Reported with an amendment that replaces everything
+        (
+            [section(1, "struck") + section(2, "struck"), section(1, "new")],
+            ["new"],
+        ),
+        # Split up for no reason, as in S. 1097 of the 119th Congress
+        ([section(1, "title"), section(2, "rest")], ["title", "rest"]),
+    ],
+)
+def test_more_than_one_body(bodies, expected):
+    xml = "".join(f"<legis-body>{x}</legis-body>" for x in bodies)
+    body = find_body(etree.fromstring(f"<bill>{xml}</bill>"))
+    assert [x.findtext("text") for x in body] == expected

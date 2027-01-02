@@ -242,9 +242,21 @@ def find_effective_date(root: Element) -> Optional[datetime.datetime]:
 
 
 def find_body(root: Element) -> Optional[Element]:
-    """The element with the text of the bill"""
+    """
+    The element with the text of the bill. Some have more than one: if a committee replaced
+    all of it, the text that was struck comes before the new text, which starts over. Else
+    they are parts of the same text, which this puts together in the first one.
+    """
     bodies = root.xpath("//legis-body") or root.xpath("//engrossed-amendment-body")
-    return bodies[0] if bodies else None
+    if not bodies:
+        return None
+    body = bodies[0]
+    for other in bodies[1:]:
+        if other.findtext(".//enum") == body.findtext(".//enum"):
+            body = other
+        else:
+            body.extend(list(other))
+    return body
 
 
 # Tags that hold the text of the element they are in, rather than structure
@@ -394,6 +406,7 @@ def clear_incomplete_bill(
     bill_version.parser_version = None
     bill_version.parsed_at = None
     bill_version.parse_error = None
+    bill_version.matcher_version = None
 
 
 def check_for_existing_legislation_version(bill_obj: object) -> Optional[LegislationVersion]:

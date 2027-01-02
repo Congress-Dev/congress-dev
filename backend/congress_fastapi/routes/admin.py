@@ -65,6 +65,10 @@ def post_test(request: TestRequest) -> TestResponse:
             raise HTTPException(
                 status.HTTP_404_NOT_FOUND, detail="No such model, or it is turned off"
             )
+        if row.kind != "text":
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST, detail="This model does not write answers"
+            )
         model = to_model(row)
 
     start_time = time.monotonic()

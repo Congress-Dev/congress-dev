@@ -90,8 +90,6 @@ def add_release(session, law_number, text, completed=True):
 @pytest.fixture
 def get(session, monkeypatch):
     """Requests a path from the app, connected to the temporary schema of the session"""
-    # Not at the top, because chromadb can't be imported where sqlite is too old, such as
-    # on the CI runner. The other test here doesn't need it.
     from congress_fastapi.app import app
     from congress_fastapi.handlers import uscode
 

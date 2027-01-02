@@ -41,6 +41,26 @@ merge_metadata(Base.metadata, SensitiveBase.metadata)
 merge_metadata(Base.metadata, AuthenticationBase.metadata)
 
 
+class Vector(sa.types.UserDefinedType):
+    """
+    The type of the pgvector extension, for lists of numbers. It's a list to write, and
+    compared in SQL: reading it gives text.
+    """
+
+    cache_ok = True
+
+    def get_col_spec(self, **kw):
+        return "vector"
+
+    def bind_processor(self, dialect):
+        def process(value):
+            if value is None:
+                return None
+            return "[" + ",".join(f"{x:.7g}" for x in value) + "]"
+
+        return process
+
+
 class CastingArray(ARRAY):
     def bind_expression(self, bindvalue):
         return sa.cast(bindvalue, self)
@@ -418,12 +438,23 @@ class LLMModel(PromptsBase):
         sa.CheckConstraint(
             "provider IN ('ollama', 'gemini')", name="llm_model_provider_check"
         ),
+        sa.CheckConstraint(
+            "kind = 'text' OR (kind = 'embedding' AND provider = 'ollama')",
+            name="llm_model_kind_check",
+        ),
         {"schema": "prompts"},
     )
     llm_model_id = Column(Integer, primary_key=True)
     provider = Column(String, nullable=False)
     name = Column(String, nullable=False)  # As the provider calls it
     enabled = Column(Boolean, nullable=False, server_default=sa.true())
+    # "text" writes answers, "embedding" turns text into vectors
+    kind = Column(String, nullable=False, server_default="text")
+    # Only for embedding models: the most tokens it takes, and the words it wants before a
+    # text. When empty, KNOWN_MODELS in prompt_runners/embeddings.py has them
+    context = Column(Integer, nullable=True)
+    document_prefix = Column(String, nullable=True)
+    query_prefix = Column(String, nullable=True)
     # US dollars per million tokens, empty for models that cost nothing per token
     input_price = Column(Float, nullable=True)
     output_price = Column(Float, nullable=True)
@@ -468,7 +499,8 @@ class LLMTask(PromptsBase):
     title = Column(String, nullable=False)
     description = Column(String, nullable=True)
     enabled = Column(Boolean, nullable=False, server_default=sa.false())
-    # The placeholders of each part of the prompt. Parts are separated by "====="
+    # The placeholders of each part of the prompt. Parts are separated by "=====". Tasks
+    # for embedding models have no parts, and no prompt
     prompt_parts = Column(JSONB, nullable=False)
     prompt_id = Column(Integer, ForeignKey(Prompt.prompt_id), nullable=True)
     llm_model_id = Column(Integer, ForeignKey(LLMModel.llm_model_id), nullable=True)
@@ -509,6 +541,9 @@ class Legislation(Base):
 
     policy_areas = Column(ARRAY(String), index=True)
     legislative_subjects = Column(ARRAY(String), index=True)
+
+    # updateDate of the bill status file that was imported last
+    status_updated_at = Column(DateTime(timezone=False))
 
     def to_dict(self):
         boi = {
@@ -554,6 +589,8 @@ class LegislationVersion(Base):
     parsed_at = Column(DateTime(timezone=False))
     # Why that didn't finish. The result of the parser before it is then still there.
     parse_error = Column(String)
+    # Which MATCHER_VERSION of sections.py compared the sections with other versions last
+    matcher_version = Column(Integer)
 
     def to_dict(self):
         boi = {
@@ -644,6 +681,48 @@ class LLMUsage(PromptsBase):
     error = Column(String, nullable=True)
 
 
+class USCEmbeddingIndex(PromptsBase):
+    """
+    How far a model is with the vectors of the US Code. Search uses the chosen model once
+    it is complete, and the previous one until then.
+    """
+
+    __tablename__ = "usc_embedding_index"
+    __table_args__ = {"schema": "prompts"}
+    llm_model_id = Column(
+        Integer,
+        ForeignKey(LLMModel.llm_model_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    sections = Column(Integer, nullable=False, server_default="0")
+    # Of the last run, which starts at 0 and skips what is unchanged
+    sections_done = Column(Integer, nullable=False, server_default="0")
+    updated_at = Column(DateTime(timezone=True), server_default=func.now())
+    # When it first had all sections
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class USCEmbedding(PromptsBase):
+    """
+    The vector of a part of a section of the US Code, in the latest release
+    """
+
+    __tablename__ = "usc_embedding"
+    __table_args__ = {"schema": "prompts"}
+    llm_model_id = Column(
+        Integer,
+        ForeignKey(LLMModel.llm_model_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    usc_ident = Column(String, primary_key=True)
+    part = Column(Integer, primary_key=True, autoincrement=False)
+    # Of the whole section and the settings of the model. It's done again when it changes
+    text_hash = Column(String, nullable=False)
+    vector = Column(Vector, nullable=False)  # Has a length of 1
+
+
 class LegislationContent(Base):
     __tablename__ = "legislation_content"
 
@@ -689,6 +768,110 @@ class LegislationContent(Base):
             "ap": ap,
         }
         return {k: v for (k, v) in boi.items() if v is not None and v != {}}
+
+
+class LegislationEmbeddingState(PromptsBase):
+    """
+    That a model has done the sections of a bill version. Without this, the sections are
+    embedded in the next run.
+    """
+
+    __tablename__ = "legislation_embedding_state"
+    __table_args__ = {"schema": "prompts"}
+    legislation_version_id = Column(
+        Integer,
+        ForeignKey(LegislationVersion.legislation_version_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    llm_model_id = Column(
+        Integer,
+        ForeignKey(LLMModel.llm_model_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    # The settings of the model that the vectors were made with, and when the amendments
+    # had been parsed, because the names of what the bill amends are in the text
+    settings_hash = Column(String, nullable=False)
+    parsed_at = Column(DateTime, nullable=True)
+
+
+class LegislationEmbedding(PromptsBase):
+    """
+    The vector of a part of a section of a bill, of the version that the site shows
+    """
+
+    __tablename__ = "legislation_embedding"
+    __table_args__ = {"schema": "prompts"}
+    legislation_content_id = Column(
+        Integer,
+        ForeignKey(LegislationContent.legislation_content_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    llm_model_id = Column(
+        Integer,
+        ForeignKey(LLMModel.llm_model_id, ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    part = Column(Integer, primary_key=True, autoincrement=False)
+    # Of the whole section and the settings of the model. It's done again when it changes
+    text_hash = Column(String, nullable=False)
+    vector = Column(Vector, nullable=False)  # Has a length of 1
+
+
+class LegislationSectionMatch(Base):
+    """
+    Where a section of a bill comes from in the earlier versions of the bill. Only bills
+    with more than one version have these. See congress_parser/sections.py.
+    """
+
+    __tablename__ = "legislation_section_match"
+
+    legislation_content_id = Column(
+        Integer,
+        ForeignKey("legislation_content.legislation_content_id", ondelete="CASCADE"),
+        primary_key=True,
+        autoincrement=False,
+    )
+    legislation_version_id = Column(
+        Integer,
+        ForeignKey("legislation_version.legislation_version_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+
+    # The most similar section of an earlier version, empty if the section is new
+    previous_content_id = Column(
+        Integer,
+        ForeignKey("legislation_content.legislation_content_id", ondelete="CASCADE"),
+        index=True,
+    )
+    # How it was found: "text", "ident" or "heading"
+    method = Column(String)
+    # How much of the text of the two sections is the same, from 0 to 1
+    similarity = Column(Float)
+
+    # The earliest section in the chain of matches, and its version. It's the section
+    # itself if that is new.
+    first_content_id = Column(
+        Integer,
+        ForeignKey("legislation_content.legislation_content_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    first_version_id = Column(
+        Integer,
+        ForeignKey("legislation_version.legislation_version_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+
+    # How much of the text was anywhere in any earlier version, from 0 to 1. Empty in the
+    # first version of the bill.
+    carried_over = Column(Float)
+    word_count = Column(Integer, nullable=False)
 
 
 class LegislationActionParse(Base):
@@ -817,6 +1000,85 @@ class LegislationAction(Base):
 
     raw = Column(JSONB)
     created_at = Column(DateTime(timezone=False), server_default=func.now())
+
+
+class LegislationTitle(Base):
+    """
+    One of the titles of a bill, such as the official title or a short title. Bills that
+    others were added to often have a short title for each of them.
+    """
+
+    __tablename__ = "legislation_title"
+
+    legislation_title_id = Column(Integer, primary_key=True)
+    legislation_id = Column(
+        Integer,
+        ForeignKey("legislation.legislation_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    title = Column(String, nullable=False)
+    title_type = Column(String)  # "Official Title as Introduced"
+    chamber = Column(String)  # "House" or "Senate", most types don't have one
+    version_code = Column(String)  # The version of the text it is from, like "EH"
+
+
+class LegislationCRSSummary(Base):
+    """
+    A summary of a version of a bill by the Congressional Research Service
+    """
+
+    __tablename__ = "legislation_crs_summary"
+
+    legislation_crs_summary_id = Column(Integer, primary_key=True)
+    legislation_id = Column(
+        Integer,
+        ForeignKey("legislation.legislation_id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    version_code = Column(String)  # Their own numbering, "00" is as introduced
+    action_date = Column(Date)
+    action_description = Column(String)  # "Introduced in House"
+    text = Column(String, nullable=False)  # HTML
+
+
+class LegislationRelatedBill(Base):
+    """
+    A bill that the House, the Senate or the Congressional Research Service say is related
+    """
+
+    __tablename__ = "legislation_related_bill"
+    __table_args__ = (
+        UniqueConstraint(
+            "legislation_id",
+            "congress",
+            "bill_type",
+            "bill_number",
+            name="unq_legislation_related_bill",
+        ),
+    )
+
+    legislation_related_bill_id = Column(Integer, primary_key=True)
+    legislation_id = Column(
+        Integer,
+        ForeignKey("legislation.legislation_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    # As in the source, because we don't have every bill
+    congress = Column(Integer, nullable=False)  # 119, not a congress_id
+    bill_type = Column(String, nullable=False)  # "HR"
+    bill_number = Column(Integer, nullable=False)
+    title = Column(String)
+    related_legislation_id = Column(
+        Integer,
+        ForeignKey("legislation.legislation_id", ondelete="SET NULL"),
+        index=True,
+    )
+
+    # [{"type": "Identical bill", "identified_by": "CRS"}]
+    relationships = Column(JSONB, nullable=False)
 
 
 class USCRelease(Base):

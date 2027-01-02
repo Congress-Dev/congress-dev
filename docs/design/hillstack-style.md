@@ -34,6 +34,7 @@ anywhere else. MUI's theme (`src/theme/utils.ts`) is built from them.
 | `surface`, `band`, `strip` | Cards and table heads; the band under the header; the top strip |
 | `passed`, `failed`, `law` | Vote results; bills that became law |
 | `added`, `removed` (+ `Text`) | Differences in text, always with underline or strikethrough |
+| `found` | Words that a search found, always in a `mark` with a gold underline |
 | `partyColors` | Party tags and vote bars. Nothing else may use them |
 
 Gold is too light for small text on white: use `goldText`.
