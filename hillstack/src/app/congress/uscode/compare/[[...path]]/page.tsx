@@ -83,7 +83,6 @@ async function SectionComparison({
 				<MuiLink
 					component={Link}
 					href={getUSCodeComparePath(slugs)}
-					underline='hover'
 					variant='body2'
 				>
 					All changes
@@ -96,7 +95,6 @@ async function SectionComparison({
 							section.usc_ident,
 							occurrence,
 						)}
-						underline='hover'
 						variant='body2'
 					>
 						Full section with notes

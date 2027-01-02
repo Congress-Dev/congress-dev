@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 const body = Public_Sans({ subsets: ['latin'], variable: '--font-body' });
 const heading = Merriweather({
 	subsets: ['latin'],
-	weight: ['700'],
+	weight: ['400', '700'],
 	variable: '--font-heading',
 });
 

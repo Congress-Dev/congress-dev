@@ -5,7 +5,6 @@ import {
 	Box,
 	Button,
 	Chip,
-	Container,
 	Dialog,
 	DialogActions,
 	DialogContent,
@@ -17,9 +16,10 @@ import {
 } from '@mui/material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { useState } from 'react';
+import { PageContainer } from '~/components/ui';
 import { api, type RouterOutputs } from '~/trpc/react';
 import { useDebounce } from '~/utils/useDebounce';
-import { AdminNav } from '../nav';
+import { AdminHeader } from '../nav';
 
 type User = RouterOutputs['adminUsers']['list']['rows'][number];
 type Action = 'admin' | 'user' | 'block' | 'unblock' | 'signOut';
@@ -188,66 +188,73 @@ export function Users({ ownEmail }: { ownEmail: string }) {
 	const failure = mutations.find((mutation) => mutation.error)?.error;
 
 	return (
-		<Container maxWidth='xl' sx={{ py: 3 }}>
-			<AdminNav />
-			<Typography gutterBottom variant='h4'>
-				Users
-			</Typography>
-			{error && <Alert severity='error'>{error.message}</Alert>}
-			<TextField
-				label='Search by email or name'
-				onChange={(event) => {
-					setSearch(event.target.value);
-					setPaginationModel((m) => ({ ...m, page: 0 }));
-				}}
-				size='small'
-				sx={{ mb: 2, minWidth: 300 }}
-				value={search}
-			/>
-			<DataGrid
-				autoHeight
-				columns={columns}
-				disableColumnFilter
-				disableColumnSorting
-				disableRowSelectionOnClick
-				getRowId={(row) => row.email}
-				loading={isLoading}
-				onPaginationModelChange={setPaginationModel}
-				pageSizeOptions={[25, 50, 100]}
-				paginationMode='server'
-				paginationModel={paginationModel}
-				rowCount={data?.total ?? 0}
-				rows={data?.rows ?? []}
-			/>
-			{pending && (
-				<Dialog onClose={() => setPending(null)} open>
-					<DialogTitle>{ACTIONS[pending.action].label}?</DialogTitle>
-					<DialogContent>
-						<DialogContentText>
-							{pending.user.email}{' '}
-							{ACTIONS[pending.action].explain}
-						</DialogContentText>
-						{failure && (
-							<Alert severity='error'>{failure.message}</Alert>
-						)}
-					</DialogContent>
-					<DialogActions>
-						<Button onClick={() => setPending(null)}>Cancel</Button>
-						<Button
-							color={
-								pending.action === 'block' ? 'error' : 'primary'
-							}
-							disabled={mutations.some(
-								(mutation) => mutation.isPending,
+		<>
+			<AdminHeader title='Users' />
+			<PageContainer sx={{ py: 3 }}>
+				{error && <Alert severity='error'>{error.message}</Alert>}
+				<TextField
+					label='Search by email or name'
+					onChange={(event) => {
+						setSearch(event.target.value);
+						setPaginationModel((m) => ({ ...m, page: 0 }));
+					}}
+					size='small'
+					sx={{ mb: 2, minWidth: 300 }}
+					value={search}
+				/>
+				<DataGrid
+					autoHeight
+					columns={columns}
+					disableColumnFilter
+					disableColumnSorting
+					disableRowSelectionOnClick
+					getRowId={(row) => row.email}
+					loading={isLoading}
+					onPaginationModelChange={setPaginationModel}
+					pageSizeOptions={[25, 50, 100]}
+					paginationMode='server'
+					paginationModel={paginationModel}
+					rowCount={data?.total ?? 0}
+					rows={data?.rows ?? []}
+				/>
+				{pending && (
+					<Dialog onClose={() => setPending(null)} open>
+						<DialogTitle>
+							{ACTIONS[pending.action].label}?
+						</DialogTitle>
+						<DialogContent>
+							<DialogContentText>
+								{pending.user.email}{' '}
+								{ACTIONS[pending.action].explain}
+							</DialogContentText>
+							{failure && (
+								<Alert severity='error'>
+									{failure.message}
+								</Alert>
 							)}
-							onClick={confirm}
-							variant='contained'
-						>
-							{ACTIONS[pending.action].label}
-						</Button>
-					</DialogActions>
-				</Dialog>
-			)}
-		</Container>
+						</DialogContent>
+						<DialogActions>
+							<Button onClick={() => setPending(null)}>
+								Cancel
+							</Button>
+							<Button
+								color={
+									pending.action === 'block'
+										? 'error'
+										: 'primary'
+								}
+								disabled={mutations.some(
+									(mutation) => mutation.isPending,
+								)}
+								onClick={confirm}
+								variant='contained'
+							>
+								{ACTIONS[pending.action].label}
+							</Button>
+						</DialogActions>
+					</Dialog>
+				)}
+			</PageContainer>
+		</>
 	);
 }

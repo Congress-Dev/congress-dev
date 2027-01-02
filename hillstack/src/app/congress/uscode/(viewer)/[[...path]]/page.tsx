@@ -8,6 +8,7 @@ import {
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { TitleNumber } from '~/components/ui';
 import { ReleasePicker, USCodeContent, USCodeNotes } from '~/components/uscode';
 import { colors } from '~/theme/tokens';
 import type { RouterOutputs } from '~/trpc/react';
@@ -19,6 +20,7 @@ import {
 	getUSCodePath,
 	LATEST,
 	parseUSCodePath,
+	titleCase,
 } from '~/utils/uscode';
 
 interface PageProps {
@@ -63,16 +65,43 @@ function EntryList({
 async function TitleList({ release }: { release: string }) {
 	const titles = await api.uscode.titles({ release });
 	return (
-		<EntryList
-			items={(titles ?? []).map((title) => ({
-				href: getUSCodePath(
-					release,
-					getTitleIdent(title.short_title ?? ''),
-				),
-				key: title.usc_chapter_id,
-				label: `${title.short_title} - ${title.long_title}`,
-			}))}
-		/>
+		<Box
+			component='ul'
+			sx={{
+				listStyle: 'none',
+				m: 0,
+				p: 0,
+				display: 'grid',
+				columnGap: 3,
+				gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' },
+			}}
+		>
+			{(titles ?? []).map((title) => (
+				<Box
+					component='li'
+					key={title.usc_chapter_id}
+					sx={{
+						display: 'flex',
+						alignItems: 'center',
+						gap: 1.5,
+						py: 1,
+						borderTop: `1px solid ${colors.line}`,
+					}}
+				>
+					<TitleNumber number={title.short_title ?? ''} />
+					<MuiLink
+						component={Link}
+						href={getUSCodePath(
+							release,
+							getTitleIdent(title.short_title ?? ''),
+						)}
+						prefetch={false}
+					>
+						{titleCase(title.long_title ?? '')}
+					</MuiLink>
+				</Box>
+			))}
+		</Box>
 	);
 }
 
@@ -94,7 +123,7 @@ async function Entry({
 		);
 	}
 	const { title, section, parents, content, notes } = entry;
-	const titleName = `${title.short_title} - ${title.long_title}`;
+	const titleName = `${title.short_title} - ${titleCase(title.long_title ?? '')}`;
 	const children =
 		section?.content_type === 'section'
 			? []
@@ -113,7 +142,6 @@ async function Entry({
 							release,
 							getTitleIdent(title.short_title ?? ''),
 						)}
-						underline='hover'
 						variant='body2'
 					>
 						{titleName}
@@ -127,7 +155,6 @@ async function Entry({
 								parent.occurrence ?? 1,
 							)}
 							key={parent.usc_section_id}
-							underline='hover'
 							variant='body2'
 						>
 							{formatUSCodeHeading(parent)}
@@ -185,7 +212,10 @@ export default async function USCodePage({ params }: PageProps) {
 					gap: 2,
 					alignItems: 'center',
 					justifyContent: 'space-between',
-					mb: 2,
+					mb: 3,
+					p: 2,
+					bgcolor: colors.band,
+					borderBottom: `4px solid ${colors.navy}`,
 				}}
 			>
 				<Typography
@@ -213,7 +243,6 @@ export default async function USCodePage({ params }: PageProps) {
 								occurrence,
 							)}
 							prefetch={false}
-							underline='hover'
 							variant='body2'
 						>
 							{isSection

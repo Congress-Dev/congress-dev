@@ -6,6 +6,7 @@ import { Box, IconButton, Skeleton, Typography } from '@mui/material';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { colors } from '~/theme/tokens';
 import { api } from '~/trpc/react';
 import {
 	formatUSCodeHeading,
@@ -13,6 +14,7 @@ import {
 	getTitleOfIdent,
 	getUSCodePath,
 	parseUSCodePath,
+	titleCase,
 	type USCodeLocation,
 } from '~/utils/uscode';
 
@@ -61,9 +63,10 @@ function TreeRow({
 				sx={{
 					display: 'flex',
 					alignItems: 'flex-start',
-					borderRadius: 1,
-					bgcolor: isCurrent ? 'action.selected' : undefined,
-					'&:hover': { bgcolor: 'action.hover' },
+					borderLeft: `4px solid ${isCurrent ? colors.gold : 'transparent'}`,
+					bgcolor: isCurrent ? colors.band : undefined,
+					fontWeight: isCurrent ? 700 : undefined,
+					'&:hover': { bgcolor: colors.band },
 				}}
 			>
 				{children ? (
@@ -92,6 +95,7 @@ function TreeRow({
 						flex: 1,
 						py: 0.25,
 						color: 'inherit',
+						fontWeight: 'inherit',
 						textDecoration: 'none',
 					}}
 					variant='body2'
@@ -170,7 +174,7 @@ export function USCodeTree() {
 							isCurrent={itemIdent === ident}
 							isParent={itemIdent === titleIdent}
 							key={title.usc_chapter_id}
-							label={`${title.short_title} - ${title.long_title}`}
+							label={`${title.short_title} - ${titleCase(title.long_title ?? '')}`}
 						>
 							<TreeBranch
 								chapterId={title.usc_chapter_id}

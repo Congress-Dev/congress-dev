@@ -40,12 +40,13 @@ export function USCodeContent({
 				id={row.usc_ident ?? undefined}
 				key={row.usc_content_id}
 				sx={{
+					maxWidth: '75ch',
+					lineHeight: 1.7,
 					scrollMarginTop: 80,
 					ml: { xs: indent * 1.5, md: indent * 3 },
 					mb: 1,
 					overflowWrap: 'anywhere',
 				}}
-				variant='body2'
 			>
 				{(display || heading) && (
 					<Box component='span' sx={{ fontWeight: 'bold', mr: 0.75 }}>

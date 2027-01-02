@@ -90,6 +90,9 @@ From `~/components/ui`.
 | `CodeShelf` | The shelf. `scale` makes books taller with more changes |
 | `ShelfStrip` | The shelf in a table row |
 | `VoteBar` | A roll call by party. Write the numbers next to it |
+| `TitleNumber` | A title of the US Code at the start of a list row or heading. `lit` when changed |
+| `LegalText` | The words of a bill or a law: warm paper, serif, no monospace |
+| `SignInPrompt` | In place of a page about the person's own things, when signed out |
 
 ```tsx
 <PartyTag party='Republican' />
@@ -106,6 +109,15 @@ MUI components are already themed; use them without restyling:
   instead, as `OmniSearch` does with `columns`.
 - **Paper:** flat with a thin border. No shadows except menus.
 - **Chips:** for topics and tags, not for status (use `StageMeter`, `LawTag`).
+
+## Patterns
+
+- **Counts that filter:** a row of big numbers over a list, each a button with
+  `aria-pressed`, gold underline on the chosen one (`bills/stageTiles.tsx`).
+  Counts follow the search and the other filters, not the chosen count.
+- **Order:** where a list can be ordered, say how with a `ToggleButtonGroup`
+  beside the filters. The default is what changed most recently.
+- **Admin pages** start with `AdminHeader` (`app/admin/nav.tsx`).
 
 ## Writing
 
@@ -126,8 +138,14 @@ MUI components are already themed; use them without restyling:
 ## Known gaps
 
 - Dark mode.
-- The US Code viewer and compare pages have the new colors and type, but their
-  lists still use the old layout.
-- The tracking, interests and admin pages have only the theme.
 - Photos: legislators without one show a plain avatar.
-- The bill list can't be sorted by the latest activity yet.
+- The legislator and committee search pages have no counts or ordering yet.
+- `insights` is an empty page.
+
+## Where the data limits the design
+
+- A bill's stage in the list is worked out in SQL
+  (`server/api/helpers/billList.ts`) with the same rules as `getMilestones` in
+  `utils/billStatus.ts`. Change both together.
+- "Last moved" leaves out dates in the future and the date of an enrolled text,
+  which can be months after anything happened.

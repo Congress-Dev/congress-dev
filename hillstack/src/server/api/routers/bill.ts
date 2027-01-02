@@ -2,6 +2,7 @@ import { Prisma, type PrismaClient } from 'generated/prisma/client';
 import { legislationchamber } from 'generated/prisma/enums';
 import { z } from 'zod';
 import { buildDiffTree } from '~/server/api/helpers/bill';
+import { countStages, listBills } from '~/server/api/helpers/billList';
 import { getChanges } from '~/server/api/helpers/changes';
 import { createTRPCRouter, publicProcedure } from '~/server/api/trpc';
 
@@ -227,54 +228,31 @@ export const billRouter = createTRPCRouter({
 				congress: z.optional(z.array(z.number())),
 				chamber: z.optional(z.array(z.nativeEnum(legislationchamber))),
 				versions: z.optional(z.array(z.string())),
-				query: z.optional(z.string()),
-				page: z.number(),
-				pageSize: z.number(),
+				query: z.optional(z.string().max(200)),
+				stage: z.optional(z.number().int().min(0).max(4)),
+				sort: z.enum(['activity', 'number']).default('activity'),
+				page: z.number().int().min(1),
+				pageSize: z.number().int().min(1).max(100),
 			}),
 		)
 		.query(async ({ input, ctx }) => {
-			const { query, congress, chamber, page, pageSize } = input;
+			const { query, congress, chamber } = input;
+			const filter = { query, congress, chamber };
+			const [stageCounts, rows] = await Promise.all([
+				countStages(ctx.db, filter),
+				listBills(ctx.db, filter, input),
+			]);
 
-			const titleClause = query
-				? {
-						title: {
-							contains: query,
-							mode: Prisma.QueryMode.insensitive,
-						},
-					}
-				: {};
-			const congressClause = congress
-				? { congress: { session_number: { in: congress } } }
-				: {};
-			const chamberClause = chamber ? { chamber: { in: chamber } } : {};
-
-			const where = {
-				...titleClause,
-				...congressClause,
-				...chamberClause,
-			};
-
-			const totalResults = await ctx.db.legislation.count({
-				where,
-			});
-
-			const legislation = await ctx.db.legislation.findMany({
+			const bills = await ctx.db.legislation.findMany({
 				select: {
 					legislation_id: true,
 					chamber: true,
 					number: true,
 					title: true,
-					policy_areas: true,
+					legislation_type: true,
 					legislation_version: {
-						select: {
-							legislation_version_id: true,
-							legislation_version: true,
-							effective_date: true,
-							version_id: true,
-						},
-						orderBy: {
-							legislation_version_id: 'asc',
-						},
+						select: { version_id: true },
+						orderBy: { legislation_version_id: 'asc' },
 					},
 					legislation_sponsorship: {
 						select: {
@@ -283,53 +261,45 @@ export const billRouter = createTRPCRouter({
 									first_name: true,
 									last_name: true,
 									party: true,
-									image_url: true,
 								},
 							},
 						},
 						where: { cosponsor: false },
 					},
-					legislation_type: true,
-					legislation_action: {
-						select: {
-							legislation_action_id: true,
-						},
-						where: {
-							action_code: 'E40000',
-						},
-					},
-					congress: {
-						select: {
-							session_number: true,
-						},
+					congress: { select: { session_number: true } },
+				},
+				where: {
+					legislation_id: {
+						in: rows.map((row) => row.legislation_id),
 					},
 				},
-				where,
-				orderBy: {
-					number: 'asc',
-				},
-				skip: (page - 1) * pageSize,
-				take: pageSize,
 			});
-
 			const changes = await getChanges(
 				ctx.db,
-				legislation.flatMap(
+				bills.flatMap(
 					(bill) => bill.legislation_version.at(-1)?.version_id ?? [],
 				),
 			);
 
 			return {
-				legislation: legislation.map((legislation) => {
+				legislation: rows.flatMap((status) => {
+					const bill = bills.find(
+						(x) => x.legislation_id === status.legislation_id,
+					);
+					if (!bill) return [];
 					const versionId =
-						legislation.legislation_version.at(-1)?.version_id;
+						bill.legislation_version.at(-1)?.version_id;
 					return {
-						...legislation,
-						signed: legislation.legislation_action[0],
+						...bill,
+						status,
 						changes: (versionId && changes.get(versionId)) || null,
 					};
 				}),
-				totalResults,
+				stageCounts,
+				totalResults:
+					input.stage === undefined
+						? stageCounts.reduce((sum, count) => sum + count, 0)
+						: (stageCounts[input.stage] ?? 0),
 			};
 		}),
 	appropriations: publicProcedure

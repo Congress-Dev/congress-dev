@@ -15,6 +15,7 @@ import {
 import Link from 'next/link';
 import { useState } from 'react';
 import { ordinal } from '~/constants';
+import { colors } from '~/theme/tokens';
 import { api, type RouterOutputs } from '~/trpc/react';
 import { BILL_STAGES, LAW_STAGE } from '~/utils/billStatus';
 import { formatCitation, isAtOrBelow } from '~/utils/uscCitation';
@@ -52,10 +53,10 @@ const FILTERS: {
 function Progress({ bill }: { bill: TrackedBill }) {
 	const done =
 		bill.stage === LAW_STAGE
-			? 'success.main'
+			? colors.law
 			: hasEnded(bill)
-				? 'brand.accentLight'
-				: 'primary.main';
+				? colors.lineStrong
+				: colors.blue;
 	return (
 		<Box
 			aria-label={`Stage ${bill.stage + 1} of ${BILL_STAGES.length}: ${BILL_STAGES[bill.stage]}`}
@@ -71,8 +72,7 @@ function Progress({ bill }: { bill: TrackedBill }) {
 					key={stage}
 					sx={{
 						height: 6,
-						borderRadius: 1,
-						bgcolor: index <= bill.stage ? done : 'brand.accent',
+						bgcolor: index <= bill.stage ? done : colors.barOff,
 					}}
 				/>
 			))}

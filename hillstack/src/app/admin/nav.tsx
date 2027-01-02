@@ -1,8 +1,4 @@
-'use client';
-
-import { Tab, Tabs } from '@mui/material';
-import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { NavTabs, PageBand } from '~/components/ui';
 
 const PAGES = [
 	{ label: 'Status', href: '/admin' },
@@ -10,25 +6,11 @@ const PAGES = [
 	{ label: 'Users', href: '/admin/users' },
 ];
 
-export function AdminNav() {
-	const pathname = usePathname();
-
+/** The header of an admin page */
+export function AdminHeader({ title }: { title: string }) {
 	return (
-		<Tabs
-			aria-label='Admin pages'
-			component='nav'
-			sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}
-			value={pathname}
-		>
-			{PAGES.map(({ label, href }) => (
-				<Tab
-					component={Link}
-					href={href}
-					key={href}
-					label={label}
-					value={href}
-				/>
-			))}
-		</Tabs>
+		<PageBand eyebrow='Admin' title={title}>
+			<NavTabs label='Admin pages' tabs={PAGES} />
+		</PageBand>
 	);
 }

@@ -9,10 +9,11 @@ import {
 	type LitTitle,
 	PageContainer,
 	SectionHeading,
+	TitleNumber,
 } from '~/components/ui';
 import { colors } from '~/theme/tokens';
 import { api } from '~/trpc/server';
-import { getUSCodeComparePath } from '~/utils/uscode';
+import { getUSCodeComparePath, titleCase } from '~/utils/uscode';
 
 const day = (date: Date | null | undefined) =>
 	date?.toLocaleDateString('en-US', {
@@ -21,14 +22,6 @@ const day = (date: Date | null | undefined) =>
 		year: 'numeric',
 		timeZone: 'UTC',
 	});
-
-/** The names of titles are stored in capitals */
-const titleCase = (name: string) =>
-	name
-		.toLowerCase()
-		.replace(/(?!^)\b(and|of|the)\b|\b\w/g, (word, small) =>
-			small ? word : word.toUpperCase(),
-		);
 
 export async function HomePage() {
 	const [{ pair, changes }, bills, votes] = await Promise.all([
@@ -135,21 +128,7 @@ export async function HomePage() {
 									borderTop: `1px solid ${colors.line}`,
 								}}
 							>
-								<Typography
-									component='span'
-									sx={{
-										flex: 'none',
-										width: 46,
-										height: 58,
-										pt: 1.75,
-										textAlign: 'center',
-										bgcolor: colors.gold,
-										color: colors.ink,
-									}}
-									variant='h2'
-								>
-									{number}
-								</Typography>
+								<TitleNumber lit number={String(number)} />
 								<Box>
 									<Typography sx={{ fontWeight: 800 }}>
 										{titleCase(title.name)}

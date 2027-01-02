@@ -15,6 +15,10 @@ export interface OmniSearchProps {
 	isLoading: boolean;
 	/** With column names the children are table rows, without they are blocks */
 	columns?: { label: string; width: string }[];
+	/** Between the search box and the number of results, such as filters by count */
+	summary?: React.ReactNode;
+	/** Beside the filters */
+	controls?: React.ReactNode;
 	children: React.ReactNode;
 }
 
@@ -24,6 +28,8 @@ export function OmniSearch({
 	results,
 	isLoading,
 	columns,
+	summary,
+	controls,
 	children,
 }: OmniSearchProps) {
 	const {
@@ -51,7 +57,16 @@ export function OmniSearch({
 				</Box>
 			</PageBand>
 			<PageContainer sx={{ py: 2 }}>
-				<Toolbar filters={filters} results={results} />
+				{summary}
+				<Toolbar
+					filters={
+						<>
+							{controls}
+							{filters}
+						</>
+					}
+					results={results}
+				/>
 				<Box sx={{ height: 4 }}>{isLoading && <LinearProgress />}</Box>
 				{empty ? (
 					<Box sx={{ py: 6, textAlign: 'center' }}>

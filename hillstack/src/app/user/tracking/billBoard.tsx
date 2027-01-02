@@ -19,7 +19,7 @@ function BoardCard({ bill }: { bill: Bill }) {
 			sx={{
 				p: 1.5,
 				mb: 1,
-				bgcolor: bill.stage === LAW_STAGE ? colors.added : colors.band,
+				borderTop: `4px solid ${bill.stage === LAW_STAGE ? colors.law : colors.blue}`,
 				opacity: hasEnded(bill) ? 0.7 : 1,
 			}}
 		>
@@ -89,7 +89,7 @@ export function BillBoard({ bills }: { bills: Bill[] }) {
 							<Typography
 								component='h2'
 								sx={{ mb: 1.5 }}
-								variant='h5'
+								variant='h4'
 							>
 								{`${stage} (${inStage.length})`}
 							</Typography>

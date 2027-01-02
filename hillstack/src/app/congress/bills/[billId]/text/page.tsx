@@ -1,6 +1,7 @@
 import InfoOutlineIcon from '@mui/icons-material/InfoOutline';
-import { Box, Tooltip, Typography } from '@mui/material';
+import { Box, Tooltip } from '@mui/material';
 import type { Params } from 'next/dist/server/request/params';
+import { LegalText } from '~/components/ui';
 import { api } from '~/trpc/server';
 
 export default async function BillTextPage({
@@ -17,7 +18,7 @@ export default async function BillTextPage({
 	const parentMap: { [k: number]: number } = {};
 
 	return (
-		<>
+		<LegalText sx={{ maxWidth: 900, mx: 'auto' }}>
 			{data.latestVersion?.legislation_content.map((content) => {
 				if (
 					!content.parent_id ||
@@ -42,78 +43,44 @@ export default async function BillTextPage({
 					<Box
 						key={content.legislation_content_id}
 						sx={{
-							ml: { xs: indent * 0.5 + 0.5, md: indent * 2 + 2 },
+							ml: { xs: indent * 1, md: indent * 3 },
+							mb: sectionHeading ? 0.5 : 1,
+							mt: sectionHeading ? 3 : 0,
 						}}
 					>
 						<Box
+							component={sectionHeading ? 'h2' : 'div'}
 							sx={{
-								display: 'flex',
-								alignItems: 'center',
+								m: 0,
+								fontSize: sectionHeading
+									? '1.125rem'
+									: 'inherit',
+								fontWeight: content.heading ? 700 : 400,
 							}}
 						>
+							{content.section_display}{' '}
+							{content.heading ?? content.content_str}
 							{sectionHeading && sectionSummary.length ? (
-								<Tooltip
-									arrow
-									placement='right-start'
-									title={sectionSummary}
-								>
+								<Tooltip arrow title={sectionSummary}>
 									<InfoOutlineIcon
 										color='primary'
 										sx={{
-											fontSize: '18px',
-											mr: 1,
-											ml: -2.5,
+											fontSize: 18,
+											ml: 1,
+											verticalAlign: 'middle',
 										}}
+										tabIndex={0}
+										titleAccess='Summary of this section'
 									/>
 								</Tooltip>
 							) : null}
-							<Box sx={{ display: 'flex' }}>
-								<Typography
-									sx={{
-										mr: 0.5,
-										fontFamily: 'monospace',
-										fontSize: '12px',
-									}}
-									variant={'subtitle2'}
-									{...(sectionHeading
-										? { color: 'primary' }
-										: {})}
-								>
-									{content.section_display}
-								</Typography>
-								<Typography
-									sx={{
-										flex: 1,
-										fontFamily: 'monospace',
-										fontSize: '12px',
-									}}
-									variant={
-										sectionHeading
-											? 'subtitle2'
-											: 'subtitle1'
-									}
-									{...(sectionHeading
-										? { color: 'primary' }
-										: {})}
-								>
-									{content.heading ?? content.content_str}
-								</Typography>
-							</Box>
 						</Box>
-						{content.heading && (
-							<Typography
-								sx={{
-									ml: 3,
-									fontFamily: 'monospace',
-									fontSize: '12px',
-								}}
-							>
-								{content.content_str}
-							</Typography>
+						{content.heading && content.content_str && (
+							<Box>{content.content_str}</Box>
 						)}
 					</Box>
 				) : null;
 			})}
-		</>
+		</LegalText>
 	);
 }

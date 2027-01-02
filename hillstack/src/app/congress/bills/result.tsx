@@ -4,27 +4,32 @@ import Link from 'next/link';
 import { PartyTag, ShelfStrip, StageMeter } from '~/components/ui';
 import type { AppRouter } from '~/server/api/root';
 import { colors } from '~/theme/tokens';
-import { formatBillNumber, getMilestones, LAW_STAGE } from '~/utils/billStatus';
+import { BILL_STAGES, formatBillNumber, LAW_STAGE } from '~/utils/billStatus';
 
 export interface BillSearchResultProps {
 	bill: inferRouterOutputs<AppRouter>['bill']['search']['legislation'][0];
 }
 
 export const BILL_COLUMNS = [
-	{ label: 'Bill', width: '40%' },
-	{ label: 'Sponsor', width: '19%' },
-	{ label: 'Status', width: '19%' },
-	{ label: 'Changes to the US Code', width: '22%' },
+	{ label: 'Bill', width: '34%' },
+	{ label: 'Sponsor', width: '16%' },
+	{ label: 'Status', width: '16%' },
+	{ label: 'Last moved', width: '13%' },
+	{ label: 'Changes to the US Code', width: '21%' },
 ];
+
+function statusLabel(status: BillSearchResultProps['bill']['status']) {
+	if (status.stage === LAW_STAGE) return 'Became law';
+	if (status.vetoed) return 'Vetoed';
+	if (status.stage === 3) return 'Passed both';
+	if (status.stage === 2) {
+		return status.passed_house ? 'Passed House' : 'Passed Senate';
+	}
+	return BILL_STAGES[status.stage];
+}
 
 export function BillSearchResult({ bill }: BillSearchResultProps) {
 	const legislator = bill.legislation_sponsorship[0]?.legislator;
-	const milestones = getMilestones([], bill.legislation_version);
-	const latest = bill.signed
-		? { stage: LAW_STAGE, label: 'Became law' }
-		: milestones.reduce((best, next) =>
-				next.stage >= best.stage ? next : best,
-			);
 	const changes = bill.changes;
 
 	return (
@@ -55,9 +60,24 @@ export function BillSearchResult({ bill }: BillSearchResultProps) {
 			</td>
 			<td>
 				<StageMeter
-					label={latest.stage === 3 ? 'Passed both' : latest.label}
-					stage={latest.stage}
+					label={statusLabel(bill.status)}
+					stage={bill.status.stage}
 				/>
+			</td>
+			<td>
+				{/* The column has no header when the row is stacked */}
+				<Box
+					component='span'
+					sx={{ '@media (min-width: 761px)': { display: 'none' } }}
+				>
+					Last moved{' '}
+				</Box>
+				{bill.status.last_moved?.toLocaleDateString('en-US', {
+					month: 'short',
+					day: 'numeric',
+					year: 'numeric',
+					timeZone: 'UTC',
+				}) ?? 'Unknown'}
 			</td>
 			<td>
 				{changes ? (

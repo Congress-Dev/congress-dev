@@ -3,7 +3,6 @@
 import {
 	Alert,
 	Box,
-	Container,
 	FormControlLabel,
 	Paper,
 	Switch,
@@ -13,8 +12,9 @@ import {
 } from '@mui/material';
 import { DataGrid, type GridColDef } from '@mui/x-data-grid';
 import { useState } from 'react';
+import { PageContainer } from '~/components/ui';
 import { api, type RouterOutputs } from '~/trpc/react';
-import { AdminNav } from './nav';
+import { AdminHeader } from './nav';
 
 type BillImport = RouterOutputs['admin']['billImports']['rows'][number];
 type Release = RouterOutputs['admin']['uscReleases'][number];
@@ -233,48 +233,51 @@ export function Status() {
 		value === undefined ? '…' : value.toLocaleString();
 
 	return (
-		<Container maxWidth='xl' sx={{ py: 3 }}>
-			<AdminNav />
-			<Typography gutterBottom variant='h4'>
-				Platform status
-			</Typography>
-			{error && <Alert severity='error'>{error.message}</Alert>}
-			<Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2 }}>
-				<Stat label='Bill versions' value={count(data?.versions)} />
-				<Stat
-					label='Not marked complete'
-					value={count(data?.unfinished)}
-				/>
-				<Stat
-					label='Last bill import started'
-					value={formatTime(data?.lastStarted)}
-				/>
-				<Stat
-					label='Last bill import completed'
-					value={formatTime(data?.lastCompleted)}
-				/>
-				<Stat label='Prompt runs' value={count(data?.promptRuns)} />
-				<Stat
-					label='Failed prompt items'
-					value={count(data?.promptFailures)}
-				/>
-			</Box>
-			<Alert severity='info' sx={{ mb: 2 }}>
-				A bill that is not marked complete is either still importing,
-				was interrupted, or was imported before completion times were
-				recorded. Sponsor, action, vote, status and committee imports do
-				not keep run records, so they are not shown here.
-			</Alert>
-			<Tabs onChange={(_, value: number) => setTab(value)} value={tab}>
-				<Tab label='Bills' />
-				<Tab label='US Code releases' />
-				<Tab label='Prompt runs' />
-			</Tabs>
-			<Box sx={{ pt: 2 }}>
-				{tab === 0 && <BillImports />}
-				{tab === 1 && <UscReleases />}
-				{tab === 2 && <PromptRuns />}
-			</Box>
-		</Container>
+		<>
+			<AdminHeader title='Platform status' />
+			<PageContainer sx={{ py: 3 }}>
+				{error && <Alert severity='error'>{error.message}</Alert>}
+				<Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2 }}>
+					<Stat label='Bill versions' value={count(data?.versions)} />
+					<Stat
+						label='Not marked complete'
+						value={count(data?.unfinished)}
+					/>
+					<Stat
+						label='Last bill import started'
+						value={formatTime(data?.lastStarted)}
+					/>
+					<Stat
+						label='Last bill import completed'
+						value={formatTime(data?.lastCompleted)}
+					/>
+					<Stat label='Prompt runs' value={count(data?.promptRuns)} />
+					<Stat
+						label='Failed prompt items'
+						value={count(data?.promptFailures)}
+					/>
+				</Box>
+				<Alert severity='info' sx={{ mb: 2 }}>
+					A bill that is not marked complete is either still
+					importing, was interrupted, or was imported before
+					completion times were recorded. Sponsor, action, vote,
+					status and committee imports do not keep run records, so
+					they are not shown here.
+				</Alert>
+				<Tabs
+					onChange={(_, value: number) => setTab(value)}
+					value={tab}
+				>
+					<Tab label='Bills' />
+					<Tab label='US Code releases' />
+					<Tab label='Prompt runs' />
+				</Tabs>
+				<Box sx={{ pt: 2 }}>
+					{tab === 0 && <BillImports />}
+					{tab === 1 && <UscReleases />}
+					{tab === 2 && <PromptRuns />}
+				</Box>
+			</PageContainer>
+		</>
 	);
 }

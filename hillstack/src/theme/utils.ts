@@ -1,4 +1,5 @@
 import { createTheme } from '@mui/material/styles';
+import type {} from '@mui/x-data-grid/themeAugmentation';
 import { colors, fonts } from './tokens';
 
 declare module '@mui/material/styles' {
@@ -145,6 +146,18 @@ export const theme = createTheme({
 		},
 		MuiChip: {
 			styleOverrides: { root: { borderRadius: 2, fontWeight: 700 } },
+		},
+		MuiToggleButton: {
+			styleOverrides: {
+				root: { textTransform: 'none', fontWeight: 700 },
+			},
+		},
+		MuiDataGrid: {
+			styleOverrides: {
+				root: { borderColor: colors.line },
+				columnHeader: { backgroundColor: colors.surface },
+				columnHeaderTitle: { fontWeight: 700, color: colors.muted },
+			},
 		},
 		MuiTableCell: {
 			styleOverrides: {
