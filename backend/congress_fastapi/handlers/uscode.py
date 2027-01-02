@@ -2,10 +2,6 @@ import asyncio
 import logging
 import os
 from typing import List
-import chromadb
-from chromadb.api.models.AsyncCollection import AsyncCollection
-from chromadb.api.types import IncludeEnum
-from chromadb.config import DEFAULT_TENANT, DEFAULT_DATABASE, Settings
 from fastapi import HTTPException, status
 from sqlalchemy import func, select, or_
 
@@ -101,6 +97,12 @@ async def read_usc_section(citation: str) -> List[USCContent]:
 
 async def search_chroma(query: str, num: int) -> List[str]:
     """The search from before the vectors in Postgres, until those are complete"""
+    # Not at the top, because chromadb can't be imported where sqlite is too old, such as
+    # on the CI runner
+    import chromadb
+    from chromadb.api.types import IncludeEnum
+    from chromadb.config import Settings
+
     CHROMADB = await chromadb.AsyncHttpClient(
         host=chroma_host,
         port=8000,
@@ -110,7 +112,7 @@ async def search_chroma(query: str, num: int) -> List[str]:
         tenant="congress-dev",
         database="usc-chat",
     )
-    collection: AsyncCollection = await CHROMADB.get_collection("uscode")
+    collection = await CHROMADB.get_collection("uscode")
     response = await collection.query(
         query_texts=[query], n_results=num, include=[IncludeEnum.metadatas]
     )
