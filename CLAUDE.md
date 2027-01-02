@@ -270,3 +270,4 @@ Key enums (from `congress_db/models.py`):
 | Modify parsing logic | `backend/congress_parser/actions/`, `run_through.py` |
 | Add new data importer | `backend/congress_parser/importers/` |
 | Update Docker config | `.docker/docker-compose.yml` |
+| Write a report (PDF) | `docs/reports/report.css`, copy `docs/reports/2027-01/`, build with `scripts/build_report.js` |
