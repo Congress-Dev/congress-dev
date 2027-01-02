@@ -12,7 +12,11 @@ export default function LegislatorSearch() {
 	const { data, isLoading } = api.legislator.search.useQuery(parameters);
 
 	return (
-		<OmniSearch isLoading={isLoading} results={data?.totalResults ?? 0}>
+		<OmniSearch
+			isLoading={isLoading}
+			results={data?.totalResults ?? 0}
+			title='Legislators'
+		>
 			{data?.members?.map((legislator) => (
 				<LegislatorSearchResult
 					key={legislator.bioguide_id}

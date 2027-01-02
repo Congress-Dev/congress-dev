@@ -10,6 +10,7 @@ import {
 } from 'date-fns';
 import type React from 'react';
 import { useEffect, useRef, useState } from 'react';
+import { colors } from '~/theme/tokens';
 import { api } from '~/trpc/react';
 import { DashboardWidgetContent } from './';
 
@@ -47,10 +48,10 @@ const HeatmapCalendar: React.FC<HeatmapProps> = ({ data }) => {
 	const allDays = eachDayOfInterval({ start: yearStart, end: yearEnd });
 
 	const colorScale = (count: number) => {
-		if (!count) return '#ebedf022';
-		if (count < 10) return '#9be9a8';
-		if (count < 20) return '#40c463';
-		return '#30a14e';
+		if (!count) return colors.strip;
+		if (count < 10) return colors.spine;
+		if (count < 20) return colors.blue;
+		return colors.navy;
 	};
 
 	const firstWeekday = getDay(yearStart);

@@ -265,6 +265,7 @@ Key enums (from `congress_db/models.py`):
 | Add a new API endpoint (Flask) | `backend/congress_api/controllers/`, `openapi/congress.yaml` |
 | Modify DB schema | `backend/congress_db/models.py`, `backend/.alembic/`, `hillstack/prisma/schema.prisma` |
 | Add a new page (Next.js) | `hillstack/src/app/<route>/page.tsx` |
+| Style a page (Next.js) | `docs/design/hillstack-style.md`, `hillstack/src/components/ui/`, `/styleguide` |
 | Add a new page (React) | `frontend/src/pages/` |
 | Add a tRPC router | `hillstack/src/server/api/` |
 | Modify parsing logic | `backend/congress_parser/actions/`, `run_through.py` |

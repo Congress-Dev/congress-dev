@@ -36,6 +36,7 @@ export const legislatorRouter = createTRPCRouter({
 									title: true,
 									number: true,
 									chamber: true,
+									legislation_type: true,
 									congress: {
 										select: {
 											session_number: true,

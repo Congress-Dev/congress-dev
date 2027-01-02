@@ -1,7 +1,7 @@
 import '~/styles/globals.css';
 
 import type { Metadata } from 'next';
-import { Nunito_Sans } from 'next/font/google';
+import { Merriweather, Public_Sans } from 'next/font/google';
 import ResponsiveAppBar from '~/components/appbar';
 import { SessionContext } from '~/contexts/session';
 import ThemeRegistry from '~/theme/registry';
@@ -13,8 +13,11 @@ export const metadata: Metadata = {
 	icons: [{ rel: 'icon', url: '/favicon-32x32.png' }],
 };
 
-const nunito = Nunito_Sans({
+const body = Public_Sans({ subsets: ['latin'], variable: '--font-body' });
+const heading = Merriweather({
 	subsets: ['latin'],
+	weight: ['700'],
+	variable: '--font-heading',
 });
 
 export default function RootLayout({
@@ -22,7 +25,7 @@ export default function RootLayout({
 }: Readonly<{ children: React.ReactNode }>) {
 	return (
 		<html lang='en'>
-			<body className={nunito.className}>
+			<body className={`${body.variable} ${heading.variable}`}>
 				<ThemeRegistry options={{ key: 'mui' }}>
 					<TRPCReactProvider>
 						<SessionContext>

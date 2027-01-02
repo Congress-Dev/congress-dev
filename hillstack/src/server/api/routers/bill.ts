@@ -2,6 +2,7 @@ import { Prisma, type PrismaClient } from 'generated/prisma/client';
 import { legislationchamber } from 'generated/prisma/enums';
 import { z } from 'zod';
 import { buildDiffTree } from '~/server/api/helpers/bill';
+import { getChanges } from '~/server/api/helpers/changes';
 import { createTRPCRouter, publicProcedure } from '~/server/api/trpc';
 
 /** The version of the bill whose changes are shown */
@@ -30,6 +31,8 @@ export const billRouter = createTRPCRouter({
 					title: true,
 					number: true,
 					chamber: true,
+					legislation_type: true,
+					congress: { select: { session_number: true } },
 					_count: { select: { legislation_amendment: true } },
 					legislation_version: {
 						select: {
@@ -73,6 +76,7 @@ export const billRouter = createTRPCRouter({
 									image_url: true,
 									bioguide_id: true,
 									job: true,
+									state: true,
 								},
 							},
 						},
@@ -266,6 +270,7 @@ export const billRouter = createTRPCRouter({
 							legislation_version_id: true,
 							legislation_version: true,
 							effective_date: true,
+							version_id: true,
 						},
 						orderBy: {
 							legislation_version_id: 'asc',
@@ -282,7 +287,9 @@ export const billRouter = createTRPCRouter({
 								},
 							},
 						},
+						where: { cosponsor: false },
 					},
+					legislation_type: true,
 					legislation_action: {
 						select: {
 							legislation_action_id: true,
@@ -305,11 +312,23 @@ export const billRouter = createTRPCRouter({
 				take: pageSize,
 			});
 
+			const changes = await getChanges(
+				ctx.db,
+				legislation.flatMap(
+					(bill) => bill.legislation_version.at(-1)?.version_id ?? [],
+				),
+			);
+
 			return {
-				legislation: legislation.map((legislation) => ({
-					...legislation,
-					signed: legislation.legislation_action[0],
-				})),
+				legislation: legislation.map((legislation) => {
+					const versionId =
+						legislation.legislation_version.at(-1)?.version_id;
+					return {
+						...legislation,
+						signed: legislation.legislation_action[0],
+						changes: (versionId && changes.get(versionId)) || null,
+					};
+				}),
 				totalResults,
 			};
 		}),

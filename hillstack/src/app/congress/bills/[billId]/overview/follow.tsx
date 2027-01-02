@@ -1,7 +1,7 @@
 'use client';
 
-import { Button, Divider } from '@mui/material';
-import { useSession } from 'next-auth/react';
+import { Button } from '@mui/material';
+import { signIn, useSession } from 'next-auth/react';
 import { api } from '~/trpc/react';
 
 export function LegislationFollow({
@@ -31,26 +31,26 @@ export function LegislationFollow({
 	});
 
 	return (
-		<>
-			<Button
-				disabled={!session || isFetching || mutation.isPending}
-				loading={isFetching || mutation.isPending}
-				onClick={() => {
-					mutation.mutate({
-						legislation_id,
-					});
-				}}
-				size='small'
-				sx={{ width: '100%', mb: 2 }}
-				variant={following ? 'contained' : 'outlined'}
-			>
-				{!session
-					? 'Login to Follow'
-					: following
-						? 'Unfollow'
-						: 'Follow'}
-			</Button>
-			<Divider sx={{ mb: 1 }} />
-		</>
+		<Button
+			disabled={isFetching || mutation.isPending}
+			loading={isFetching || mutation.isPending}
+			onClick={() => {
+				if (!session) {
+					signIn('google', { redirect: false });
+					return;
+				}
+				mutation.mutate({
+					legislation_id,
+				});
+			}}
+			size='large'
+			variant={following ? 'outlined' : 'contained'}
+		>
+			{!session
+				? 'Sign in to follow'
+				: following
+					? 'Unfollow'
+					: 'Follow this bill'}
+		</Button>
 	);
 }

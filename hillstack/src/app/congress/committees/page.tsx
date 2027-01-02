@@ -15,7 +15,11 @@ export default function CommitteeSearch() {
 	});
 
 	return (
-		<OmniSearch isLoading={isFetching} results={data?.totalResults ?? 0}>
+		<OmniSearch
+			isLoading={isFetching}
+			results={data?.totalResults ?? 0}
+			title='Committees'
+		>
 			{data?.committees?.map((committee) => (
 				<CommitteeSearchResult
 					committee={committee}

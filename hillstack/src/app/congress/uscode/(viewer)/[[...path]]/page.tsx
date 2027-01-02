@@ -9,6 +9,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ReleasePicker, USCodeContent, USCodeNotes } from '~/components/uscode';
+import { colors } from '~/theme/tokens';
 import type { RouterOutputs } from '~/trpc/react';
 import { api } from '~/trpc/server';
 import {
@@ -45,14 +46,12 @@ function EntryList({
 	return (
 		<Box component='ul' sx={{ listStyle: 'none', m: 0, p: 0 }}>
 			{items.map((item) => (
-				<Box component='li' key={item.key} sx={{ py: 0.5 }}>
-					<MuiLink
-						component={Link}
-						href={item.href}
-						prefetch={false}
-						underline='hover'
-						variant='body2'
-					>
+				<Box
+					component='li'
+					key={item.key}
+					sx={{ py: 1, borderTop: `1px solid ${colors.line}` }}
+				>
+					<MuiLink component={Link} href={item.href} prefetch={false}>
 						{item.label}
 					</MuiLink>
 				</Box>
@@ -136,7 +135,7 @@ async function Entry({
 					))}
 				</Breadcrumbs>
 			)}
-			<Typography component='h1' gutterBottom variant='h6'>
+			<Typography component='h1' gutterBottom variant='h2'>
 				{section ? formatUSCodeHeading(section) : titleName}
 			</Typography>
 			<EntryList
@@ -191,7 +190,7 @@ export default async function USCodePage({ params }: PageProps) {
 			>
 				<Typography
 					component={ident ? 'div' : 'h1'}
-					variant={ident ? 'subtitle1' : 'h6'}
+					variant={ident ? 'subtitle1' : 'h1'}
 				>
 					United States Code
 				</Typography>
@@ -201,6 +200,8 @@ export default async function USCodePage({ params }: PageProps) {
 						flexWrap: 'wrap',
 						gap: 2,
 						alignItems: 'center',
+						minWidth: 0,
+						width: { xs: '100%', sm: 'auto' },
 					}}
 				>
 					{current.parser_version !== null && (

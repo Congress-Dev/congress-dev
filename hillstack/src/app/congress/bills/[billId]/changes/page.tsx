@@ -12,6 +12,7 @@ import type { Params } from 'next/dist/server/request/params';
 import Link from 'next/link';
 import { Suspense } from 'react';
 import type { DiffTreeNode as TreeNode } from '~/server/api/helpers/bill';
+import { colors } from '~/theme/tokens';
 import { api } from '~/trpc/server';
 import { formatUSCodeHeading, formatUSCodeText } from '~/utils/uscode';
 import { TitleOverview } from './overview';
@@ -77,11 +78,9 @@ const DiffTreeNode: React.FC<NodeProps> = ({ node, diffs, depth = 0 }) => {
 					style={{
 						padding: '4px 6px',
 						paddingLeft: depth * INDENT,
-						background: hasChange
-							? 'rgba(255, 0, 0, 0.09)'
-							: 'transparent',
+						background: hasChange ? colors.removed : 'transparent',
 						borderLeft: hasChange
-							? '3px solid #d90606ff'
+							? `3px solid ${colors.removedText}`
 							: '3px solid transparent',
 						cursor: hasChildren ? 'pointer' : 'default',
 						fontFamily: 'monospace',
@@ -104,11 +103,9 @@ const DiffTreeNode: React.FC<NodeProps> = ({ node, diffs, depth = 0 }) => {
 					style={{
 						padding: '4px 6px',
 						paddingLeft: depth * INDENT,
-						background: hasDiff
-							? 'rgba(30, 255, 0, 0.09)'
-							: 'transparent',
+						background: hasDiff ? colors.added : 'transparent',
 						borderLeft: hasDiff
-							? '3px solid #18d906ff'
+							? `3px solid ${colors.addedText}`
 							: '3px solid transparent',
 						fontFamily: 'monospace',
 						fontSize: '14px',

@@ -27,7 +27,7 @@ export function ReleaseSelect({
 			onChange={(event) => onChange(event.target.value)}
 			select
 			size='small'
-			sx={{ minWidth: 260, maxWidth: '100%' }}
+			sx={{ width: { xs: '100%', sm: 'auto' }, minWidth: { sm: 260 } }}
 			value={value}
 		>
 			{releases.map((release) => (

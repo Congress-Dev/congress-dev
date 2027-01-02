@@ -1,9 +1,10 @@
 import { Box, Typography } from '@mui/material';
 import type { DiffPart, DiffRow } from '~/server/uscodeDiff';
+import { colors } from '~/theme/tokens';
 
 const PART_STYLES = {
-	added: { bgcolor: 'rgba(46, 160, 67, 0.3)', textDecoration: 'none' },
-	removed: { bgcolor: 'rgba(248, 81, 73, 0.3)' },
+	added: { bgcolor: colors.added, textDecoration: 'underline' },
+	removed: { bgcolor: colors.removed },
 };
 
 function Part({ part }: { part: DiffPart }) {

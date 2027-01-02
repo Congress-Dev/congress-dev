@@ -1,10 +1,10 @@
 import AdminPanelSettingsIcon from '@mui/icons-material/AdminPanelSettings';
-import LoginIcon from '@mui/icons-material/Login';
 import LogoutIcon from '@mui/icons-material/Logout';
 import TrackChangesIcon from '@mui/icons-material/TrackChanges';
 import {
 	Avatar,
 	Box,
+	Button,
 	IconButton,
 	ListItemIcon,
 	ListItemText,
@@ -45,17 +45,7 @@ export function Profile() {
 				...adminSettings,
 				{ title: 'Logout', action: signOut, icon: LogoutIcon },
 			]
-		: [
-				{
-					title: 'Login',
-					action: () => {
-						signIn('google', {
-							redirect: false,
-						});
-					},
-					icon: LoginIcon,
-				},
-			];
+		: [];
 
 	const [anchorElUser, setAnchorElUser] = useState<null | HTMLElement>(null);
 
@@ -75,18 +65,29 @@ export function Profile() {
 				justifyContent: 'flex-end',
 			}}
 		>
-			<Tooltip title='Profile'>
-				<IconButton onClick={handleOpenUserMenu} sx={{ p: 0 }}>
-					{session ? (
+			{session ? (
+				<Tooltip title='Account'>
+					<IconButton
+						aria-label='Account'
+						onClick={handleOpenUserMenu}
+						sx={{ p: 0, alignSelf: 'center' }}
+					>
 						<Avatar
 							alt={session.user?.name ?? 'User'}
 							src={session.user?.image ?? ''}
 						/>
-					) : (
-						<Avatar />
-					)}
-				</IconButton>
-			</Tooltip>
+					</IconButton>
+				</Tooltip>
+			) : (
+				<Button
+					color='inherit'
+					onClick={() => signIn('google', { redirect: false })}
+					sx={{ alignSelf: 'center' }}
+					variant='outlined'
+				>
+					Sign in
+				</Button>
+			)}
 			<Menu
 				anchorEl={anchorElUser}
 				anchorOrigin={{

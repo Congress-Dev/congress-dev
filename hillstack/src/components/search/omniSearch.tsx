@@ -1,25 +1,31 @@
 'use client';
 
-import { LinearProgress } from '@mui/material';
-import Box from '@mui/material/Box';
-import Divider from '@mui/material/Divider';
-import List from '@mui/material/List';
-import Pagination from '@mui/material/Pagination';
-import Paper from '@mui/material/Paper';
-import Typography from '@mui/material/Typography';
+import { Box, LinearProgress, Pagination, Typography } from '@mui/material';
 import type React from 'react';
 import { Children } from 'react';
 import { Toolbar } from '~/components/toolbar';
+import { PageBand, PageContainer } from '~/components/ui';
 import { useOmniSearchContext } from '~/contexts';
+import { colors } from '~/theme/tokens';
 import { OmniSearchBox } from './omniSearchBox';
 
 export interface OmniSearchProps {
+	title: string;
 	results: number;
 	isLoading: boolean;
+	/** With column names the children are table rows, without they are blocks */
+	columns?: { label: string; width: string }[];
 	children: React.ReactNode;
 }
 
-export function OmniSearch({ results, isLoading, children }: OmniSearchProps) {
+/** A page that searches a list: the band with the search box, filters, and results */
+export function OmniSearch({
+	title,
+	results,
+	isLoading,
+	columns,
+	children,
+}: OmniSearchProps) {
 	const {
 		page,
 		setPage,
@@ -30,53 +36,111 @@ export function OmniSearch({ results, isLoading, children }: OmniSearchProps) {
 		tags,
 		removeTag,
 	} = useOmniSearchContext();
+	const empty = Children.count(children) === 0;
 
 	return (
-		<Box sx={{ mx: { xs: 2, md: 0 } }}>
-			<OmniSearchBox
-				onQueryChange={setQuery}
-				onRemoveTag={removeTag}
-				query={query}
-				tags={tags}
-			/>
-			<Paper elevation={1} sx={{ mb: 2 }}>
-				<Box>
-					<Toolbar filters={filters} results={results} />
-					{isLoading && <LinearProgress />}
-					<List sx={{ py: 0 }}>
-						{Children.count(children) > 0 ? (
-							children
-						) : (
-							<Box
-								sx={{
-									py: 4,
-									display: 'flex',
-									justifyContent: 'center',
-								}}
-							>
-								<Typography variant='h2'>No Results</Typography>
-							</Box>
+		<>
+			<PageBand title={title}>
+				<Box sx={{ pb: 3 }}>
+					<OmniSearchBox
+						onQueryChange={setQuery}
+						onRemoveTag={removeTag}
+						query={query}
+						tags={tags}
+					/>
+				</Box>
+			</PageBand>
+			<PageContainer sx={{ py: 2 }}>
+				<Toolbar filters={filters} results={results} />
+				<Box sx={{ height: 4 }}>{isLoading && <LinearProgress />}</Box>
+				{empty ? (
+					<Box sx={{ py: 6, textAlign: 'center' }}>
+						<Typography variant='h2'>
+							{isLoading ? 'Searching…' : 'No results'}
+						</Typography>
+						{!isLoading && (
+							<Typography color='textSecondary' sx={{ mt: 1 }}>
+								Try fewer words, or take a filter off.
+							</Typography>
 						)}
-					</List>
-					{results > 0 && (
+					</Box>
+				) : columns ? (
+					<Box>
 						<Box
+							component='table'
 							sx={{
-								display: 'flex',
-								justifyContent: 'flex-end',
-								py: 1,
+								width: '100%',
+								tableLayout: 'fixed',
+								borderCollapse: 'collapse',
+								'& th, & td': {
+									borderBottom: `1px solid ${colors.line}`,
+									p: 1.75,
+									textAlign: 'left',
+									verticalAlign: 'middle',
+								},
+								'& thead th': {
+									bgcolor: colors.surface,
+									color: colors.muted,
+									fontSize: '0.875rem',
+								},
+								// On a phone, each row is a block, with nothing to scroll
+								'@media (max-width: 759px)': {
+									display: 'block',
+									'& thead': { display: 'none' },
+									'& tbody, & tr': { display: 'block' },
+									'& tr': {
+										py: 1.5,
+										borderBottom: `1px solid ${colors.line}`,
+									},
+									'& td': {
+										display: 'block',
+										border: 0,
+										px: 0,
+										py: 0.5,
+									},
+								},
 							}}
 						>
-							<Divider />
-							<Pagination
-								color='primary'
-								count={Math.ceil(results / pageSize)}
-								onChange={(_, v) => setPage(v)}
-								page={page}
-							/>
+							<thead>
+								<tr>
+									{columns.map((column) => (
+										<Box
+											component='th'
+											key={column.label}
+											scope='col'
+											sx={{ width: column.width }}
+										>
+											{column.label}
+										</Box>
+									))}
+								</tr>
+							</thead>
+							<tbody>{children}</tbody>
 						</Box>
-					)}
-				</Box>
-			</Paper>
-		</Box>
+					</Box>
+				) : (
+					<Box sx={{ borderTop: `1px solid ${colors.line}` }}>
+						{children}
+					</Box>
+				)}
+				{results > 0 && (
+					<Box
+						sx={{
+							display: 'flex',
+							justifyContent: 'flex-end',
+							py: 2,
+						}}
+					>
+						<Pagination
+							color='primary'
+							count={Math.ceil(results / pageSize)}
+							onChange={(_, value) => setPage(value)}
+							page={page}
+							shape='rounded'
+						/>
+					</Box>
+				)}
+			</PageContainer>
+		</>
 	);
 }

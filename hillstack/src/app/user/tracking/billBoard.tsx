@@ -1,5 +1,6 @@
 import { Box, Button, Link as MuiLink, Paper, Typography } from '@mui/material';
 import Link from 'next/link';
+import { colors } from '~/theme/tokens';
 import { BILL_STAGES, LAW_STAGE } from '~/utils/billStatus';
 import {
 	type Bill,
@@ -18,7 +19,7 @@ function BoardCard({ bill }: { bill: Bill }) {
 			sx={{
 				p: 1.5,
 				mb: 1,
-				bgcolor: bill.stage === LAW_STAGE ? '#1d3a26' : 'brand.accent',
+				bgcolor: bill.stage === LAW_STAGE ? colors.added : colors.band,
 				opacity: hasEnded(bill) ? 0.7 : 1,
 			}}
 		>
