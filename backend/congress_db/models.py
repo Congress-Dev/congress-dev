@@ -1201,6 +1201,33 @@ class LegislationCommittee(Base):
     youtube_id = Column(String)
 
 
+class LegislatorCommittee(Base):
+    """
+    A seat on a committee now. The importer replaces them all, there is no history
+    """
+
+    __tablename__ = "legislator_committee"
+
+    legislator_committee_id = Column(Integer, primary_key=True)
+    bioguide_id = Column(
+        String,
+        ForeignKey("legislator.bioguide_id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    legislation_committee_id = Column(
+        Integer,
+        ForeignKey(
+            "legislation_committee.legislation_committee_id", ondelete="CASCADE"
+        ),
+        nullable=False,
+        index=True,
+    )
+    rank = Column(Integer)
+    title = Column(String)  # Chairman, Ranking Member and so on
+    side = Column(String)  # majority or minority
+
+
 class LegislationCommitteeAssociation(Base):
     """
     Link a bill to a committee, exists only as a joining table

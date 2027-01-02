@@ -40,6 +40,7 @@ main() {
     [ -d "$USC_ARCHIVES" ] && run releases --all
     run bills
     run bioguide
+    run committee_members
     run sponsors
     run actions
     run votes

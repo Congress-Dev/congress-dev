@@ -1,6 +1,10 @@
 import { Prisma } from 'generated/prisma/client';
 import type { legislatorjob } from 'generated/prisma/enums';
 import { z } from 'zod';
+import {
+	countSponsorship,
+	getSeats,
+} from '~/server/api/helpers/legislatorStats';
 import { createTRPCRouter, publicProcedure } from '~/server/api/trpc';
 
 export const legislatorRouter = createTRPCRouter({
@@ -68,12 +72,13 @@ export const legislatorRouter = createTRPCRouter({
 				query: z.optional(z.string()),
 				congress: z.optional(z.array(z.number())),
 				chamber: z.optional(z.array(z.string())),
-				page: z.number(),
-				pageSize: z.number(),
+				sort: z.enum(['bills', 'name']).default('bills'),
+				page: z.number().int().min(1),
+				pageSize: z.number().int().min(1).max(100),
 			}),
 		)
 		.query(async ({ input, ctx }) => {
-			const { query, congress, chamber, page, pageSize } = input;
+			const { query, congress, chamber, sort, page, pageSize } = input;
 
 			const jobLookup: { [key: string]: legislatorjob } = {
 				House: 'Representative',
@@ -115,30 +120,55 @@ export const legislatorRouter = createTRPCRouter({
 					: {}),
 			};
 
-			const totalResults = await ctx.db.legislator.count({
-				where,
-			});
+			const [matches, { session, counts }] = await Promise.all([
+				ctx.db.legislator.findMany({
+					select: { bioguide_id: true },
+					where,
+					orderBy: [{ last_name: 'asc' }, { first_name: 'asc' }],
+				}),
+				countSponsorship(ctx.db),
+			]);
+			const ids = matches.flatMap((x) => x.bioguide_id ?? []);
+			if (sort === 'bills') {
+				// The sort is stable, so equals stay in order of name
+				ids.sort(
+					(a, b) =>
+						(counts.get(b)?.sponsored ?? 0) -
+						(counts.get(a)?.sponsored ?? 0),
+				);
+			}
+			const pageIds = ids.slice((page - 1) * pageSize, page * pageSize);
 
-			const members = await ctx.db.legislator.findMany({
-				select: {
-					first_name: true,
-					last_name: true,
-					party: true,
-					state: true,
-					district: true,
-					image_url: true,
-					bioguide_id: true,
-					job: true,
-				},
-				where,
-				orderBy: [{ last_name: 'asc' }, { first_name: 'asc' }],
-				skip: (page - 1) * pageSize,
-				take: pageSize,
-			});
+			const [members, seats] = await Promise.all([
+				ctx.db.legislator.findMany({
+					select: {
+						first_name: true,
+						last_name: true,
+						party: true,
+						state: true,
+						district: true,
+						image_url: true,
+						bioguide_id: true,
+						job: true,
+					},
+					where: { bioguide_id: { in: pageIds } },
+				}),
+				getSeats(ctx.db, pageIds),
+			]);
 
 			return {
-				members,
-				totalResults,
+				members: pageIds.flatMap((id) => {
+					const member = members.find((x) => x.bioguide_id === id);
+					if (!member) return [];
+					return {
+						...member,
+						counts: counts.get(id) ?? null,
+						committees: seats.filter((x) => x.bioguide_id === id),
+					};
+				}),
+				/** The Congress the counts are of */
+				session,
+				totalResults: ids.length,
 			};
 		}),
 });

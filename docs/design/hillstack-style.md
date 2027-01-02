@@ -139,7 +139,7 @@ MUI components are already themed; use them without restyling:
 
 - Dark mode.
 - Photos: legislators without one show a plain avatar.
-- The legislator and committee search pages have no counts or ordering yet.
+- The committee search page has no counts or ordering yet.
 - `insights` is an empty page.
 
 ## Where the data limits the design
